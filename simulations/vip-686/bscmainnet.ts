@@ -1,9 +1,10 @@
 import { expect } from "chai";
 import { BigNumber, Contract } from "ethers";
 import { ethers } from "hardhat";
+import { NETWORK_ADDRESSES } from "src/networkAddresses";
 import { initMainnetUser } from "src/utils";
 import { forking, testVip } from "src/vip-framework";
-import { bypassStalePrices } from "src/vip-framework/oracleStaleness";
+import { bypassStalePrices, pinOracleFeedPrice } from "src/vip-framework/oracleStaleness";
 
 import vip686, {
   BLOCKS_PER_MONTH,
@@ -12,6 +13,7 @@ import vip686, {
   MONTHLY_VHUSDT,
   NORMAL_TIMELOCK,
   PLP,
+  SVR_FEEDS,
   U,
   USDT,
   USDT_TO_DEPOSIT,
@@ -41,7 +43,23 @@ const HUB_ABI = [
   "function convertToAssets(uint256) view returns (uint256)",
   "function deposit(uint256,address) returns (uint256)",
 ];
+const FEED_ABI = [
+  "function description() view returns (string)",
+  "function decimals() view returns (uint8)",
+  "function latestRoundData() view returns (uint80,int256,uint256,uint256,uint80)",
+];
+const CHAINLINK_ORACLE_ABI = [
+  "function tokenConfigs(address) view returns (address asset, address feed, uint256 maxStalePeriod)",
+];
+const RESILIENT_ORACLE_ABI = ["function getPrice(address) view returns (uint256)"];
 const { parseEther } = ethers.utils;
+
+// Feed answer scaled to 18 decimals.
+const feedPrice = async (address: string) => {
+  const feed = new Contract(address, FEED_ABI, ethers.provider);
+  const [, answer] = await feed.latestRoundData();
+  return BigNumber.from(answer).mul(BigNumber.from(10).pow(18 - (await feed.decimals())));
+};
 
 forking(FORK_BLOCK, async () => {
   const proposal = await vip686();
@@ -58,9 +76,24 @@ forking(FORK_BLOCK, async () => {
   let tlUBefore: BigNumber;
   let vhUsdtBefore: BigNumber;
   let vhUBefore: BigNumber;
+  const resilientOracle = new Contract(
+    NETWORK_ADDRESSES.bscmainnet.RESILIENT_ORACLE,
+    RESILIENT_ORACLE_ABI,
+    ethers.provider,
+  );
+  const svrAssets = [...new Set(SVR_FEEDS.map(f => f.asset))];
+  const pricesBefore: Record<string, BigNumber> = {};
 
   before(async () => {
-    await bypassStalePrices([USDT, U, VHUSDT, VHU]);
+    for (const asset of svrAssets) {
+      pricesBefore[asset] = await resilientOracle.getPrice(asset);
+    }
+    // Pins only feeds that would go stale during the governance warp; throws if an SVR feed cannot price.
+    for (const { oracle, asset, svrFeed, maxStalePeriod } of SVR_FEEDS) {
+      await pinOracleFeedPrice(oracle, { asset, feed: svrFeed, maxStalePeriod });
+    }
+    // pinOnly keeps the SVR assets' stale windows so the post-VIP maxStalePeriod check stays meaningful.
+    await bypassStalePrices([USDT, U, VHUSDT, VHU], { pinOnly: svrAssets });
     usdtBefore = await usdt.balanceOf(PLP);
     uBefore = await u.balanceOf(PLP);
     recipientBefore = await u.balanceOf(DEV_RECIPIENT);
@@ -71,6 +104,25 @@ forking(FORK_BLOCK, async () => {
   });
 
   describe("Pre-VIP", () => {
+    it("uses the current standard feeds with the listed stale periods", async () => {
+      for (const { oracle, asset, oldFeed, maxStalePeriod } of SVR_FEEDS) {
+        const config = await new Contract(oracle, CHAINLINK_ORACLE_ABI, ethers.provider).tokenConfigs(asset);
+        expect(config.feed).to.equal(oldFeed);
+        expect(config.maxStalePeriod).to.equal(maxStalePeriod);
+      }
+    });
+
+    it("has SVR feeds for the same pairs, with 18 decimals and prices within 0.5%", async () => {
+      for (const { oldFeed, svrFeed } of SVR_FEEDS) {
+        const oldF = new Contract(oldFeed, FEED_ABI, ethers.provider);
+        const svrF = new Contract(svrFeed, FEED_ABI, ethers.provider);
+        expect(await svrF.description()).to.equal(await oldF.description());
+        expect(await svrF.decimals()).to.equal(18);
+        const oldPrice = await feedPrice(oldFeed);
+        expect(await feedPrice(svrFeed)).to.be.closeTo(oldPrice, oldPrice.div(200));
+      }
+    });
+
     it("has idle USDT and U in the PLP, enough for both deposits and the conversion sweep", async () => {
       for (const asset of [USDT, U]) {
         expect(await plp.tokenDistributionSpeeds(asset)).to.equal(0);
@@ -93,7 +145,7 @@ forking(FORK_BLOCK, async () => {
     });
   });
 
-  testVip("VIP-686 December Prime Rewards Allocation", proposal, {
+  testVip("VIP-686 Chainlink SVR feeds and December Prime rewards", proposal, {
     callbackAfterExecution: async tx => {
       await expect(tx).to.emit(plp, "SweepToken").withArgs(U, DEV_RECIPIENT, U_TO_SWAP);
       await expect(tx).to.emit(plp, "TokenDistributionSpeedUpdated").withArgs(VHUSDT, OLD_VHUSDT_SPEED, VHUSDT_SPEED);
@@ -102,6 +154,21 @@ forking(FORK_BLOCK, async () => {
   });
 
   describe("Post-VIP", () => {
+    it("points each asset to its SVR feed with an unchanged stale period", async () => {
+      for (const { oracle, asset, svrFeed, maxStalePeriod } of SVR_FEEDS) {
+        const config = await new Contract(oracle, CHAINLINK_ORACLE_ABI, ethers.provider).tokenConfigs(asset);
+        expect(config.feed.toLowerCase()).to.equal(svrFeed.toLowerCase());
+        expect(config.maxStalePeriod).to.equal(maxStalePeriod);
+      }
+    });
+
+    it("keeps ResilientOracle prices within 0.5% of the pre-VIP prices", async () => {
+      for (const asset of svrAssets) {
+        const before = pricesBefore[asset];
+        expect(await resilientOracle.getPrice(asset)).to.be.closeTo(before, before.div(200));
+      }
+    });
+
     it("moves only the specified amounts and leaves no timelock balances or allowances", async () => {
       expect(usdtBefore.sub(await usdt.balanceOf(PLP))).to.equal(USDT_TO_DEPOSIT);
       expect(uBefore.sub(await u.balanceOf(PLP))).to.equal(U_TO_DEPOSIT.add(U_TO_SWAP));
