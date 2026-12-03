@@ -8,6 +8,8 @@ import { bypassStalePrices, pinOracleFeedPrice } from "src/vip-framework/oracleS
 
 import vip686, {
   BLOCKS_PER_MONTH,
+  CAP_CHANGES,
+  COMPTROLLER,
   DEV_RECIPIENT,
   MONTHLY_VHU,
   MONTHLY_VHUSDT,
@@ -52,6 +54,12 @@ const CHAINLINK_ORACLE_ABI = [
   "function tokenConfigs(address) view returns (address asset, address feed, uint256 maxStalePeriod)",
 ];
 const RESILIENT_ORACLE_ABI = ["function getPrice(address) view returns (uint256)"];
+const COMPTROLLER_ABI = [
+  "function supplyCaps(address) view returns (uint256)",
+  "function borrowCaps(address) view returns (uint256)",
+  "event NewSupplyCap(address indexed vToken, uint256 newSupplyCap)",
+  "event NewBorrowCap(address indexed vToken, uint256 newBorrowCap)",
+];
 const { parseEther } = ethers.utils;
 
 // Feed answer scaled to 18 decimals.
@@ -81,7 +89,9 @@ forking(FORK_BLOCK, async () => {
     RESILIENT_ORACLE_ABI,
     ethers.provider,
   );
+  const comptroller = new Contract(COMPTROLLER, COMPTROLLER_ABI, ethers.provider);
   const svrAssets = [...new Set(SVR_FEEDS.map(f => f.asset))];
+  const untouchedCaps: Record<string, { supply: BigNumber; borrow: BigNumber }> = {};
   const pricesBefore: Record<string, BigNumber> = {};
 
   before(async () => {
@@ -104,6 +114,30 @@ forking(FORK_BLOCK, async () => {
   });
 
   describe("Pre-VIP", () => {
+    it("has the listed Core caps, with 18-decimal underlyings", async () => {
+      for (const { symbol, vToken, supply, borrow } of CAP_CHANGES) {
+        const vTokenContract = new Contract(
+          vToken,
+          ["function underlying() view returns (address)", "function symbol() view returns (string)"],
+          ethers.provider,
+        );
+        expect(await vTokenContract.symbol()).to.equal(`v${symbol === "BTCB" ? "BTC" : symbol}`);
+        if (symbol !== "BNB") {
+          const underlying = new Contract(
+            await vTokenContract.underlying(),
+            ["function decimals() view returns (uint8)"],
+            ethers.provider,
+          );
+          expect(await underlying.decimals()).to.equal(18);
+        }
+        const supplyCap = await comptroller.supplyCaps(vToken);
+        const borrowCap = await comptroller.borrowCaps(vToken);
+        if (supply) expect(supplyCap).to.equal(parseEther(supply.old));
+        if (borrow) expect(borrowCap).to.equal(parseEther(borrow.old));
+        untouchedCaps[vToken] = { supply: supplyCap, borrow: borrowCap };
+      }
+    });
+
     it("uses the current standard feeds with the listed stale periods", async () => {
       for (const { oracle, asset, oldFeed, maxStalePeriod } of SVR_FEEDS) {
         const config = await new Contract(oracle, CHAINLINK_ORACLE_ABI, ethers.provider).tokenConfigs(asset);
@@ -145,15 +179,30 @@ forking(FORK_BLOCK, async () => {
     });
   });
 
-  testVip("VIP-686 Chainlink SVR feeds and December Prime rewards", proposal, {
+  testVip("VIP-686 Chainlink SVR feeds, Core Pool caps and December Prime rewards", proposal, {
     callbackAfterExecution: async tx => {
       await expect(tx).to.emit(plp, "SweepToken").withArgs(U, DEV_RECIPIENT, U_TO_SWAP);
+      for (const { vToken, supply, borrow } of CAP_CHANGES) {
+        if (supply) await expect(tx).to.emit(comptroller, "NewSupplyCap").withArgs(vToken, parseEther(supply.new));
+        if (borrow) await expect(tx).to.emit(comptroller, "NewBorrowCap").withArgs(vToken, parseEther(borrow.new));
+      }
       await expect(tx).to.emit(plp, "TokenDistributionSpeedUpdated").withArgs(VHUSDT, OLD_VHUSDT_SPEED, VHUSDT_SPEED);
       await expect(tx).to.emit(plp, "TokenDistributionSpeedUpdated").withArgs(VHU, OLD_VHU_SPEED, VHU_SPEED);
     },
   });
 
   describe("Post-VIP", () => {
+    it("sets the new Core caps and leaves the unlisted sides unchanged", async () => {
+      for (const { vToken, supply, borrow } of CAP_CHANGES) {
+        expect(await comptroller.supplyCaps(vToken)).to.equal(
+          supply ? parseEther(supply.new) : untouchedCaps[vToken].supply,
+        );
+        expect(await comptroller.borrowCaps(vToken)).to.equal(
+          borrow ? parseEther(borrow.new) : untouchedCaps[vToken].borrow,
+        );
+      }
+    });
+
     it("points each asset to its SVR feed with an unchanged stale period", async () => {
       for (const { oracle, asset, svrFeed, maxStalePeriod } of SVR_FEEDS) {
         const config = await new Contract(oracle, CHAINLINK_ORACLE_ABI, ethers.provider).tokenConfigs(asset);

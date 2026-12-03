@@ -101,6 +101,140 @@ const svrTable = SVR_FEEDS.map(
     `| ${f.symbol} | [${f.oldFeed}](https://bscscan.com/address/${f.oldFeed}) | [${f.svrFeed}](https://bscscan.com/address/${f.svrFeed}) |`,
 ).join("\n");
 
+export const COMPTROLLER = NETWORK_ADDRESSES.bscmainnet.UNITROLLER;
+
+// Core pool cap changes from the Core Pool Parameter Review (BNB Chain), November 2026.
+// Amounts are in underlying tokens; every underlying below has 18 decimals. A side that is not
+// listed keeps its current cap. Old caps are the on-chain values at BSC block 137167421.
+type CapChange = { old: string; new: string };
+export const CAP_CHANGES: { symbol: string; vToken: string; supply?: CapChange; borrow?: CapChange }[] = [
+  {
+    symbol: "BNB",
+    vToken: "0xA07c5b74C9B40447a954e1466938b865b6BBea36",
+    supply: { old: "1400000", new: "1000000" },
+    borrow: { old: "2008000", new: "280000" },
+  },
+  {
+    symbol: "WBNB",
+    vToken: "0x6bCa74586218dB34cdB402295796b79663d816e9",
+    supply: { old: "1400000", new: "1000000" },
+    borrow: { old: "2008000", new: "280000" },
+  },
+  {
+    symbol: "BTCB",
+    vToken: "0x882C173bC7Ff3b7786CA16dfeD3DFFfb9Ee7847B",
+    supply: { old: "12000", new: "9100" },
+    borrow: { old: "3531", new: "2200" },
+  },
+  {
+    symbol: "ETH",
+    vToken: "0xf508fCD89b8bd15579dc79A6827cB4686A3592c8",
+    supply: { old: "72000", new: "37000" },
+    borrow: { old: "37000", new: "21000" },
+  },
+  {
+    symbol: "USDT",
+    vToken: "0xfD5840Cd36d94D7229439859C0112a4185BC0255",
+    supply: { old: "600000000", new: "310000000" },
+    borrow: { old: "450000000", new: "220000000" },
+  },
+  {
+    symbol: "USDC",
+    vToken: "0xecA88125a5ADbe82614ffC12D0DB554E2e2867C8",
+    supply: { old: "180000000", new: "78000000" },
+    borrow: { old: "324000000", new: "49000000" },
+  },
+  {
+    symbol: "U",
+    vToken: "0x3d5E269787d562b74aCC55F18Bd26C5D09Fa245E",
+    borrow: { old: "210000000", new: "40000000" },
+  },
+  {
+    symbol: "FDUSD",
+    vToken: "0xC4eF4229FEc74Ccfe17B2bdeF7715fAC740BA0ba",
+    supply: { old: "30000000", new: "4500000" },
+    borrow: { old: "20000000", new: "4500000" },
+  },
+  {
+    symbol: "USD1",
+    vToken: "0x0C1DA220D301155b87318B90692Da8dc43B67340",
+    supply: { old: "4000000", new: "520000" },
+    borrow: { old: "4000000", new: "520000" },
+  },
+  {
+    symbol: "sUSDe",
+    vToken: "0x699658323d58eE25c69F1a29d476946ab011bD18",
+    supply: { old: "4000000", new: "3000000" },
+  },
+  {
+    symbol: "USDe",
+    vToken: "0x74ca6930108F775CC667894EEa33843e691680d7",
+    borrow: { old: "1600000", new: "41000" },
+  },
+  {
+    symbol: "CAKE",
+    vToken: "0x86aC3974e2BD0d60825230fa6F355fF11409df5c",
+    supply: { old: "24000000", new: "20000000" },
+    borrow: { old: "19200000", new: "240000" },
+  },
+  {
+    symbol: "SOL",
+    vToken: "0xBf515bA4D1b52FFdCeaBF20d31D705Ce789F2cEC",
+    supply: { old: "72000", new: "36000" },
+    borrow: { old: "18000", new: "9100" },
+  },
+  {
+    symbol: "SolvBTC",
+    vToken: "0xf841cb62c19fCd4fF5CD0AaB5939f3140BaaC3Ea",
+    supply: { old: "3000", new: "2000" },
+    borrow: { old: "20", new: "3.2" },
+  },
+  {
+    symbol: "xSolvBTC",
+    vToken: "0xd804dE60aFD05EE6B89aab5D152258fD461B07D5",
+    supply: { old: "1200", new: "830" },
+  },
+  {
+    symbol: "asBNB",
+    vToken: "0xCC1dB43a06d97f736C7B045AedD03C6707c09BDF",
+    supply: { old: "150000", new: "30000" },
+  },
+  {
+    symbol: "UNI",
+    vToken: "0x27FF564707786720C71A2e5c1490A63266683612",
+    supply: { old: "2200000", new: "160000" },
+  },
+  {
+    symbol: "LINK",
+    vToken: "0x650b940a1033B8A1b1873f78730FcFC73ec11f1f",
+    supply: { old: "300000", new: "140000" },
+  },
+  {
+    symbol: "DAI",
+    vToken: "0x334b3eCB4DCa3593BCCC3c7EBD1A1C1d1780FBF1",
+    supply: { old: "4000000", new: "1600000" },
+    borrow: { old: "7500000", new: "850000" },
+  },
+];
+
+const capsFor = (side: "supply" | "borrow") => {
+  const changes = CAP_CHANGES.flatMap(c => {
+    const change = c[side];
+    return change ? [{ vToken: c.vToken, cap: parseUnits(change.new, 18) }] : [];
+  });
+  return [changes.map(c => c.vToken), changes.map(c => c.cap)] as const;
+};
+export const [SUPPLY_CAP_MARKETS, SUPPLY_CAPS] = capsFor("supply");
+export const [BORROW_CAP_MARKETS, BORROW_CAPS] = capsFor("borrow");
+
+const fmtCap = (change?: CapChange) =>
+  change
+    ? `${Number(change.old).toLocaleString("en-US")} → ${Number(change.new).toLocaleString("en-US")}`
+    : "Unchanged";
+const capTable = CAP_CHANGES.map(
+  c => `| [${c.symbol}](https://bscscan.com/address/${c.vToken}) | ${fmtCap(c.supply)} | ${fmtCap(c.borrow)} |`,
+).join("\n");
+
 // The PLP holds 51,721 USDT and 61,621 U with zero speed and nothing accrued (block 136971724).
 // USDT is short of the 80% leg, so part of the U goes to the conversion recipient.
 // The two USDT amounts add up to 83,700: the 83,200 allocation plus a 500 buffer, as in VIP-679.
@@ -130,6 +264,16 @@ export const vip686 = () =>
         params: [svrConfigs(USDT_CHAINLINK_ORACLE)],
       },
       {
+        target: COMPTROLLER,
+        signature: "_setMarketSupplyCaps(address[],uint256[])",
+        params: [SUPPLY_CAP_MARKETS, SUPPLY_CAPS],
+      },
+      {
+        target: COMPTROLLER,
+        signature: "_setMarketBorrowCaps(address[],uint256[])",
+        params: [BORROW_CAP_MARKETS, BORROW_CAPS],
+      },
+      {
         target: PLP,
         signature: "sweepToken(address,address,uint256)",
         params: [USDT, NORMAL_TIMELOCK, USDT_TO_DEPOSIT],
@@ -153,10 +297,12 @@ export const vip686 = () =>
     ],
     {
       version: "v2",
-      title: "VIP-686 [BNB Chain] Chainlink SVR Feeds and December Prime Rewards Allocation",
+      title: "VIP-686 [BNB Chain] Chainlink SVR Feeds, Core Pool Caps and December Prime Rewards Allocation",
       description: `#### Summary
 
-This proposal moves the remaining 9 Chainlink feeds used by Venus on BNB Chain that have a live SVR (OEV) counterpart to their SVR feeds, and sets the December 2026 Prime rewards.
+This proposal moves the remaining 9 Chainlink feeds used by Venus on BNB Chain that have a live SVR (OEV) counterpart to their SVR feeds, lowers supply and borrow caps on ${
+        CAP_CHANGES.length
+      } Venus Core markets, and sets the December 2026 Prime rewards.
 
 #### Chainlink SVR feeds
 
@@ -169,6 +315,20 @@ ${svrTable}
 Each SVR feed reports the same pair as the feed it replaces, is live, and was within 0.11% of it when checked on December 2, 2026. Chainlink lists the same heartbeat and deviation threshold for both, so each maxStalePeriod stays unchanged. SVR feeds use 18 decimals; ChainlinkOracle scales by each feed's decimals, as it already does for the existing SVR feeds such as USDT/USD. The ResilientOracle configuration and BoundValidator bounds are unchanged.
 
 The sUSDe feed is the sUSDe/USDe exchange rate that the sUSDe pivot oracle reads from the ChainlinkOracle. It moves slowly and is unlikely to trigger liquidations, so it is switched for completeness.
+
+#### Core pool supply and borrow caps
+
+This proposal lowers supply and borrow caps on ${
+        CAP_CHANGES.length
+      } Venus Core markets, following the Core Pool Parameter Review (BNB Chain), November 2026 (link TBD). Most new caps are about 1.5 times each market's 90-day peak usage. BNB and WBNB are set to match each other. Markets that are winding down, deprecated or fail the liquidity test are held near their current usage to stop new inflows.
+
+Caps are in underlying tokens and are set with _setMarketSupplyCaps and _setMarketBorrowCaps on the [Core Comptroller](https://bscscan.com/address/${COMPTROLLER}).
+
+| Market | Supply cap | Borrow cap |
+| --- | --- | --- |
+${capTable}
+
+At the time of writing, the new USD1 supply, SolvBTC supply and DAI borrow caps are below current usage. LINK, xSolvBTC, asBNB and DAI supply caps are within 5% of it. Once a cap is reached, new supply or new borrowing in that market stops. Existing positions, withdrawals, repayments and liquidations are not affected.
 
 #### December Prime rewards
 
@@ -193,7 +353,7 @@ At approximately 1:1 conversion, the USDT Hub receives 83,700 USDT and the U Hub
 
 The vhU leg is fully funded at execution. The vhUSDT leg is funded for roughly 62% of the month at execution and fully funded once the conversion proceeds are deposited, so complete the conversion and Hub deposit promptly. Reward accrual is capped by available inventory and does not backfill an exhausted period. The VIP does not itself perform or guarantee the off-chain conversion.
 
-No markets are added, so no Prime score-update round is triggered. The Normal Timelock owns the PLP and already holds the required PLP ACM permission. The Normal Timelock also holds setTokenConfig(TokenConfig) on both ChainlinkOracles. No grants, upgrades, Treasury funding or market parameter changes are included.
+No markets are added, so no Prime score-update round is triggered. The Normal Timelock owns the PLP and already holds the required PLP ACM permission. The Normal Timelock also holds setTokenConfig(TokenConfig) on both ChainlinkOracles, and _setMarketSupplyCaps and _setMarketBorrowCaps on the Core Comptroller. No grants, upgrades or Treasury funding are included, and no market parameters change other than the caps above.
 
 #### References
 
