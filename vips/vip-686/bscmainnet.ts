@@ -83,6 +83,14 @@ export const SVR_FEEDS = [
     svrFeed: "0x3e4e13c77d86d22d63c4062a70e7e89a854d5ee4",
     maxStalePeriod: 86700,
   },
+  {
+    symbol: "sUSDe (PIVOT, sUSDe/USDe exchange rate)",
+    oracle: CHAINLINK_ORACLE,
+    asset: "0x211Cc4DD073734dA055fbF44a2b4667d5E5fE5d2",
+    oldFeed: "0x1a269eA1b209DA2c12bDCDab22635C9e6C5028B2",
+    svrFeed: "0x31d1b9c8aEAE40deb49320030d1253060d2410BE",
+    maxStalePeriod: 93600,
+  },
 ];
 
 const svrConfigs = (oracle: string) =>
@@ -148,17 +156,19 @@ export const vip686 = () =>
       title: "VIP-686 [BNB Chain] Chainlink SVR Feeds and December Prime Rewards Allocation",
       description: `#### Summary
 
-This proposal moves the remaining 8 Chainlink feeds used by Venus on BNB Chain that have a live SVR (OEV) counterpart to their SVR feeds, and sets the December 2026 Prime rewards.
+This proposal moves the remaining 9 Chainlink feeds used by Venus on BNB Chain that have a live SVR (OEV) counterpart to their SVR feeds, and sets the December 2026 Prime rewards.
 
 #### Chainlink SVR feeds
 
-Chainlink requested that the remaining Venus BNB Chain markets on standard Chainlink feeds move to their SVR feeds. 13 feeds already use SVR. This proposal switches the 8 below with setTokenConfigs on the [ChainlinkOracle](https://bscscan.com/address/${CHAINLINK_ORACLE}), except USDe MAIN, which is on the [USDT ChainlinkOracle](https://bscscan.com/address/${USDT_CHAINLINK_ORACLE}) that prices USDe from the USDT/USD feed.
+Chainlink requested that the remaining Venus BNB Chain markets on standard Chainlink feeds move to their SVR feeds. 13 feeds already use SVR. This proposal switches the 9 below with setTokenConfigs on the [ChainlinkOracle](https://bscscan.com/address/${CHAINLINK_ORACLE}), except USDe MAIN, which is on the [USDT ChainlinkOracle](https://bscscan.com/address/${USDT_CHAINLINK_ORACLE}) that prices USDe from the USDT/USD feed.
 
 | Asset | Current feed | SVR feed |
 | --- | --- | --- |
 ${svrTable}
 
 Each SVR feed reports the same pair as the feed it replaces, is live, and was within 0.11% of it when checked on December 2, 2026. Chainlink lists the same heartbeat and deviation threshold for both, so each maxStalePeriod stays unchanged. SVR feeds use 18 decimals; ChainlinkOracle scales by each feed's decimals, as it already does for the existing SVR feeds such as USDT/USD. The ResilientOracle configuration and BoundValidator bounds are unchanged.
+
+The sUSDe feed is the sUSDe/USDe exchange rate that the sUSDe pivot oracle reads from the ChainlinkOracle. It moves slowly and is unlikely to trigger liquidations, so it is switched for completeness.
 
 #### December Prime rewards
 
