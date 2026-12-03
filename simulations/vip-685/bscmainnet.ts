@@ -6,7 +6,7 @@ import { initMainnetUser } from "src/utils";
 import { forking, testVip } from "src/vip-framework";
 import { bypassStalePrices, pinOracleFeedPrice } from "src/vip-framework/oracleStaleness";
 
-import vip686, {
+import vip685, {
   BLOCKS_PER_MONTH,
   CAP_CHANGES,
   COMPTROLLER,
@@ -25,7 +25,7 @@ import vip686, {
   VHUSDT,
   VHUSDT_SPEED,
   VHU_SPEED,
-} from "../../vips/vip-686/bscmainnet";
+} from "../../vips/vip-685/bscmainnet";
 import PLP_ABI from "./abi/PrimeLiquidityProvider.json";
 import PRIME_ABI from "./abi/PrimeV2.json";
 
@@ -70,7 +70,7 @@ const feedPrice = async (address: string) => {
 };
 
 forking(FORK_BLOCK, async () => {
-  const proposal = await vip686();
+  const proposal = await vip685();
   const plp = new Contract(PLP, PLP_ABI, ethers.provider);
   const prime = new Contract(PRIME, PRIME_ABI, ethers.provider);
   const usdt = new Contract(USDT, ERC20_ABI, ethers.provider);
@@ -179,7 +179,7 @@ forking(FORK_BLOCK, async () => {
     });
   });
 
-  testVip("VIP-686 Chainlink SVR feeds, Core Pool caps and December Prime rewards", proposal, {
+  testVip("VIP-685 Chainlink SVR feeds, Core Pool caps and December Prime rewards", proposal, {
     callbackAfterExecution: async tx => {
       await expect(tx).to.emit(plp, "SweepToken").withArgs(U, DEV_RECIPIENT, U_TO_SWAP);
       for (const { vToken, supply, borrow } of CAP_CHANGES) {

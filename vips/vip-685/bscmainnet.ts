@@ -96,9 +96,9 @@ export const SVR_FEEDS = [
 const svrConfigs = (oracle: string) =>
   SVR_FEEDS.filter(f => f.oracle === oracle).map(f => [f.asset, f.svrFeed, f.maxStalePeriod]);
 
-const svrTable = SVR_FEEDS.map(
+const svrList = SVR_FEEDS.map(
   f =>
-    `| ${f.symbol} | [${f.oldFeed}](https://bscscan.com/address/${f.oldFeed}) | [${f.svrFeed}](https://bscscan.com/address/${f.svrFeed}) |`,
+    `- **${f.symbol}**: [${f.oldFeed}](https://bscscan.com/address/${f.oldFeed}) → [${f.svrFeed}](https://bscscan.com/address/${f.svrFeed})`,
 ).join("\n");
 
 export const COMPTROLLER = NETWORK_ADDRESSES.bscmainnet.UNITROLLER;
@@ -230,9 +230,10 @@ export const [BORROW_CAP_MARKETS, BORROW_CAPS] = capsFor("borrow");
 const fmtCap = (change?: CapChange) =>
   change
     ? `${Number(change.old).toLocaleString("en-US")} → ${Number(change.new).toLocaleString("en-US")}`
-    : "Unchanged";
-const capTable = CAP_CHANGES.map(
-  c => `| [${c.symbol}](https://bscscan.com/address/${c.vToken}) | ${fmtCap(c.supply)} | ${fmtCap(c.borrow)} |`,
+    : "unchanged";
+const capList = CAP_CHANGES.map(
+  c =>
+    `- [${c.symbol}](https://bscscan.com/address/${c.vToken}): supply ${fmtCap(c.supply)}, borrow ${fmtCap(c.borrow)}`,
 ).join("\n");
 
 // The PLP holds 51,721 USDT and 61,621 U with zero speed and nothing accrued (block 136971724).
@@ -250,7 +251,7 @@ export const MONTHLY_VHU = BigNumber.from("20660545234159677416070843951");
 export const VHUSDT_SPEED = MONTHLY_VHUSDT.div(BLOCKS_PER_MONTH);
 export const VHU_SPEED = MONTHLY_VHU.div(BLOCKS_PER_MONTH);
 
-export const vip686 = () =>
+export const vip685 = () =>
   makeProposal(
     [
       {
@@ -297,7 +298,7 @@ export const vip686 = () =>
     ],
     {
       version: "v2",
-      title: "VIP-686 [BNB Chain] Chainlink SVR Feeds, Core Pool Caps and December Prime Rewards Allocation",
+      title: "VIP-685 [BNB Chain] Chainlink SVR Feeds, Core Pool Caps and December Prime Rewards Allocation",
       description: `#### Summary
 
 This proposal moves the remaining 9 Chainlink feeds used by Venus on BNB Chain that have a live SVR (OEV) counterpart to their SVR feeds, lowers supply and borrow caps on ${
@@ -306,11 +307,9 @@ This proposal moves the remaining 9 Chainlink feeds used by Venus on BNB Chain t
 
 #### Chainlink SVR feeds
 
-Chainlink requested that the remaining Venus BNB Chain markets on standard Chainlink feeds move to their SVR feeds. 13 feeds already use SVR. This proposal switches the 9 below with setTokenConfigs on the [ChainlinkOracle](https://bscscan.com/address/${CHAINLINK_ORACLE}), except USDe MAIN, which is on the [USDT ChainlinkOracle](https://bscscan.com/address/${USDT_CHAINLINK_ORACLE}) that prices USDe from the USDT/USD feed.
+Chainlink requested that the remaining Venus BNB Chain markets on standard Chainlink feeds move to their SVR feeds. 13 feeds already use SVR. This proposal switches the 9 below (current feed → SVR feed) with setTokenConfigs on the [ChainlinkOracle](https://bscscan.com/address/${CHAINLINK_ORACLE}), except USDe MAIN, which is on the [USDT ChainlinkOracle](https://bscscan.com/address/${USDT_CHAINLINK_ORACLE}) that prices USDe from the USDT/USD feed.
 
-| Asset | Current feed | SVR feed |
-| --- | --- | --- |
-${svrTable}
+${svrList}
 
 Each SVR feed reports the same pair as the feed it replaces, is live, and was within 0.11% of it when checked on December 2, 2026. Chainlink lists the same heartbeat and deviation threshold for both, so each maxStalePeriod stays unchanged. SVR feeds use 18 decimals; ChainlinkOracle scales by each feed's decimals, as it already does for the existing SVR feeds such as USDT/USD. The ResilientOracle configuration and BoundValidator bounds are unchanged.
 
@@ -320,21 +319,19 @@ The sUSDe feed is the sUSDe/USDe exchange rate that the sUSDe pivot oracle reads
 
 This proposal lowers supply and borrow caps on ${
         CAP_CHANGES.length
-      } Venus Core markets, following the Core Pool Parameter Review (BNB Chain), November 2026 (link TBD). Most new caps are about 1.5 times each market's 90-day peak usage. BNB and WBNB are set to match each other. Markets that are winding down, deprecated or fail the liquidity test are held near their current usage to stop new inflows.
+      } Venus Core markets. Most new caps are about 1.5 times each market's 90-day peak usage. BNB and WBNB are set to match each other. Markets that are winding down, deprecated or fail the liquidity test are held near their current usage to stop new inflows.
 
 Caps are in underlying tokens and are set with _setMarketSupplyCaps and _setMarketBorrowCaps on the [Core Comptroller](https://bscscan.com/address/${COMPTROLLER}).
 
-| Market | Supply cap | Borrow cap |
-| --- | --- | --- |
-${capTable}
+${capList}
 
-At the time of writing, the new USD1 supply, SolvBTC supply and DAI borrow caps are below current usage. LINK, xSolvBTC, asBNB and DAI supply caps are within 5% of it. Once a cap is reached, new supply or new borrowing in that market stops. Existing positions, withdrawals, repayments and liquidations are not affected.
+At BSC block 137,173,773 (December 3, 2026), the new SolvBTC supply and DAI borrow caps are below current usage, and the new USD1, xSolvBTC, LINK, asBNB, DAI and UNI supply caps are within 6% of it. Once a cap is reached, new supply or new borrowing in that market stops. Existing positions, withdrawals, repayments and liquidations are not affected.
 
 #### December Prime rewards
 
-This proposal allocates approximately $104,000 of Prime rewards for December 2026: $83,200 to vhUSDT suppliers and $20,800 to vhU suppliers in Venus Core (vvhUSDT and vvhU), the same markets as November. It implements the December community proposal (link TBD). The total stays within the $115,500 budget with a buffer of about 10%. Rewards are paid in the Hub shares vhUSDT and vhU, as set up in [VIP-679](https://app.venus.io/#/governance/proposal/679?chainId=56).
+This proposal allocates approximately $104,000 of Prime rewards for December 2026: $83,200 to vhUSDT suppliers and $20,800 to vhU suppliers in Venus Core (vvhUSDT and vvhU), the same markets as November. Rewards are paid in the Hub shares vhUSDT and vhU, as set up in [VIP-679](https://app.venus.io/#/governance/proposal/679?chainId=56).
 
-##### Actions
+**Actions**
 
 1. Move 51,500 USDT and 21,300 U from the PrimeLiquidityProvider (PLP) to the Normal Timelock, approve only those amounts to the corresponding Hubs, and deposit them with the PLP as the share receiver. These operations execute atomically; the received shares remain in the PLP for distribution.
 2. Transfer 32,200 U from the PLP to the [same conversion recipient used in VIP-679](https://bscscan.com/address/${DEV_RECIPIENT}). After conversion into USDT, the recipient must deposit the proceeds into the USDT Hub (${VHUSDT}) with receiver set to the PLP (${PLP}). Returning plain USDT does not fund vhUSDT rewards. This conversion and deposit are separate operations after VIP execution.
@@ -345,19 +342,18 @@ This proposal allocates approximately $104,000 of Prime rewards for December 202
 
 These speeds use each Hub's previewDeposit at block 136,971,724, on December 2, 2026. Speeds are fixed in shares and use 192,000 blocks/day for 30 days; their underlying value varies with Hub share prices. Both speeds are below the 1e24 maximum set in VIP-679.
 
-##### Funding and execution
+**Funding and execution**
 
 At block 136,971,724, the PLP held 51,721.17 USDT and 61,621.35 U, with zero USDT and U distribution speeds and nothing accrued. This allocation is 80/20 in favour of USDT while the PLP holds more U than USDT, so part of the U is converted into USDT.
 
-At approximately 1:1 conversion, the USDT Hub receives 83,700 USDT and the U Hub 21,300 U in total, each including a 500 token buffer that does not increase reward speeds. About 221 USDT and 8,121 U remain free in the PLP. Any vhUSDT and vhU left from the November allocation at execution stays in the PLP and adds to the buffer. Recheck free balances and Hub capacity before execution; conversion costs reduce the vhUSDT buffer.
+At approximately 1:1 conversion, the USDT Hub receives 83,700 USDT and the U Hub 21,300 U in total, each including a 500 token buffer that does not increase reward speeds. About 221 USDT and 8,121 U remain free in the PLP. Any vhUSDT and vhU left from the November allocation at execution stays in the PLP and adds to the buffer. Conversion costs reduce the vhUSDT buffer.
 
-The vhU leg is fully funded at execution. The vhUSDT leg is funded for roughly 62% of the month at execution and fully funded once the conversion proceeds are deposited, so complete the conversion and Hub deposit promptly. Reward accrual is capped by available inventory and does not backfill an exhausted period. The VIP does not itself perform or guarantee the off-chain conversion.
+The vhU leg is fully funded at execution. The vhUSDT leg is funded for roughly 62% of the month at execution and fully funded once the conversion proceeds are deposited. Reward accrual is capped by available inventory and does not backfill an exhausted period. The VIP does not itself perform or guarantee the off-chain conversion.
 
 No markets are added, so no Prime score-update round is triggered. The Normal Timelock owns the PLP and already holds the required PLP ACM permission. The Normal Timelock also holds setTokenConfig(TokenConfig) on both ChainlinkOracles, and _setMarketSupplyCaps and _setMarketBorrowCaps on the Core Comptroller. No grants, upgrades or Treasury funding are included, and no market parameters change other than the caps above.
 
 #### References
 
-- December community proposal: TBD
 - [VIP-679: November allocation and Hub share rewards](https://app.venus.io/#/governance/proposal/679?chainId=56)
 - [VIP-665: October allocation and conversion route](https://app.venus.io/#/governance/proposal/665?chainId=56)
 
@@ -373,4 +369,4 @@ No markets are added, so no Prime score-update round is triggered. The Normal Ti
     ProposalType.REGULAR,
   );
 
-export default vip686;
+export default vip685;
