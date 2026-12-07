@@ -77,10 +77,10 @@ export const SMART_DCA_PERMISSIONS = [
   "forceBuy(uint32,uint8)",
 ];
 
-export const vip685 = () => {
+export const vip684 = () => {
   const meta = {
     version: "v2",
-    title: "VIP-685 [BNB Chain Testnet] Configure Smart DCA",
+    title: "VIP-684 [BNB Chain Testnet] Configure Smart DCA",
     description: `#### Summary
 
 Takes ownership of Smart DCA on BNB Chain Testnet, grants its ACM permissions and adds 6 pairs: USDT, USDC and U, each buying BTCB and WBNB.
@@ -191,4 +191,4 @@ Takes ownership of Smart DCA on BNB Chain Testnet, grants its ACM permissions an
   );
 };
 
-export default vip685;
+export default vip684;
