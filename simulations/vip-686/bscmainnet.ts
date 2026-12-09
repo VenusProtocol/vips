@@ -54,13 +54,13 @@ import POSITION_TOKEN_ABI from "../vip-683/abi/InstitutionPositionToken.json";
 import VAULT_ABI from "../vip-683/abi/InstitutionalLoanVault.json";
 import CONTROLLER_ABI from "../vip-683/abi/InstitutionalVaultController.json";
 import RESILIENT_ORACLE_ABI from "../vip-683/abi/ResilientOracle.json";
-import STORK_ADAPTER from "./abi/StorkChainlinkAdapter.json";
+import STORK_ADAPTER_ABI from "./abi/StorkChainlinkAdapter.json";
 
 const { bscmainnet } = NETWORK_ADDRESSES;
 
-const FORK_BLOCK = 138310000;
+const FORK_BLOCK = 138325900;
 
-// The VIP-684 Noon vault. It and the VIP-683 one were cancelled and closed by the Guardians on 2026-12-07.
+// The VIP-684 Noon vault, closed by the Critical Guardian on 2026-12-07. VIP-684 closed the VIP-683 one.
 const VIP_684_VAULT = "0x7967aA085051cFd1412E14a8Be8466bb31ee4d68";
 
 const POSITION_TOKEN = "0x3Ed56f6937fc8549f9325405d1e8E650739647Fa";
@@ -125,8 +125,8 @@ forking(FORK_BLOCK, async () => {
     ],
     ethers.provider,
   );
-  const oldAdapter = new ethers.Contract(OLD_SUSN_STORK_FEED, STORK_ADAPTER.abi, ethers.provider);
-  const newAdapter = new ethers.Contract(SUSN_STORK_FEED, STORK_ADAPTER.abi, ethers.provider);
+  const oldAdapter = new ethers.Contract(OLD_SUSN_STORK_FEED, STORK_ADAPTER_ABI, ethers.provider);
+  const newAdapter = new ethers.Contract(SUSN_STORK_FEED, STORK_ADAPTER_ABI, ethers.provider);
   const positionToken = new ethers.Contract(POSITION_TOKEN, POSITION_TOKEN_ABI, ethers.provider);
   const frvSource = new ethers.Contract(U_FRV_SOURCE, FRV_SOURCE_ABI, ethers.provider);
   const hub = new ethers.Contract(U_HUB, HUB_ABI, ethers.provider);
@@ -146,16 +146,6 @@ forking(FORK_BLOCK, async () => {
     ],
     ethers.provider,
   );
-
-  // Until the new adapter is deployed, SUSN_STORK_FEED is a placeholder: install the oracle repo's build there.
-  // The adapter has no storage, only immutables, so copying the runtime code of a fork deployment is exact.
-  const adapterDeployed = (await ethers.provider.getCode(SUSN_STORK_FEED)) !== "0x";
-  if (!adapterDeployed) {
-    const [deployer] = await ethers.getSigners();
-    const factory = new ethers.ContractFactory(STORK_ADAPTER.abi, STORK_ADAPTER.bytecode, deployer);
-    const built = await factory.deploy(STORK, SUSN_STORK_FEED_ID);
-    await ethers.provider.send("hardhat_setCode", [SUSN_STORK_FEED, await ethers.provider.getCode(built.address)]);
-  }
 
   const timelock = await initMainnetUser(bscmainnet.NORMAL_TIMELOCK, parseUnits("1"));
   const proposal = await vip686();
@@ -191,14 +181,6 @@ forking(FORK_BLOCK, async () => {
   });
 
   describe("Pre-VIP", () => {
-    if (adapterDeployed) {
-      it("has the new Stork adapter deployed on BNB Chain", async () => {
-        expect(await ethers.provider.getCode(SUSN_STORK_FEED)).to.not.equal("0x");
-      });
-    } else {
-      it("has the new Stork adapter deployed on BNB Chain (placeholder: the oracle repo's build runs here)");
-    }
-
     it("the new adapter reads Stork's sUSN feed, in seconds and 18 decimals", async () => {
       expect(await newAdapter.STORK()).to.equal(STORK);
       expect(await newAdapter.PRICE_ID()).to.equal(SUSN_STORK_FEED_ID);

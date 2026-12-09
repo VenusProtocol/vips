@@ -25,16 +25,16 @@ import {
 // VIP-686 [BNB Chain]: list a new Noon Capital sUSN Fixed-Term Institutional Loan Vault, and price sUSN from Stork
 // without Stork's 1-hour age check.
 //
-// Terms are the "Noon sUSN Institution fixed-term vault check list" Notion page of 2026-12-09. VIP-683 and VIP-684
-// listed the earlier Noon vaults; both were cancelled and closed on 2026-12-07 and are no longer Hub resources.
+// Terms are the "Noon sUSN Institution fixed-term vault check list" Notion page of 2026-12-09. VIP-684 closed the
+// VIP-683 vault on 2026-12-02, and the Critical Guardian closed the VIP-684 one on 2026-12-07; neither is on the Hub.
 // ===================================================================================================
 
 export { OLD_SUSN_STORK_FEED };
 
 // sUSN_StorkChainlinkAdapter_Unsafe, oracle repo: the VIP-683 adapter with Stork's unchecked getter
 // (getTemporalNumericValueUnsafeV1), so only the ChainlinkOracle's maxStalePeriod judges the value's age.
-// PLACEHOLDER until it is deployed on BNB Chain: replace with the deployed address before proposing.
-export const SUSN_STORK_FEED = "0x000000000000000000000000000000000000dEaD";
+// Deployed at block 138,325,635.
+export const SUSN_STORK_FEED = "0xcd548152AFb7dea121Cc133375C9F2Fc2CC5620d";
 
 // controller.predictVaultAddress(INSTITUTION_OPERATOR) at institutionNonce 2 (VIP-683 used 0, VIP-684 used 1), from
 // the current vaultImplementation. Execution precondition: until this VIP executes, no other vault may be created for
