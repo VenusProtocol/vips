@@ -37,7 +37,10 @@ import {
 import vip686, {
   BSC_SENTINELS,
   CENTRIFUGE_CLAIM_SIGNATURES,
+  CORE_COMPTROLLER,
   DBO_KEEPER_SIGNATURES,
+  FDUSD_BORROW_CAP,
+  FDUSD_SUPPLY_CAP,
   FIXED_APY,
   IDEAL_COLLATERAL_AMOUNT,
   LATE_PENALTY_RATE,
@@ -65,9 +68,11 @@ import vip686, {
   SUSN_STORK_FEED,
   VAULT_NAME,
   VAULT_SYMBOL,
+  VFDUSD,
 } from "../../vips/vip-686/bscmainnet";
 import ACM_ABI from "../vip-654/abi/accessControlManager.json";
 import CHAINLINK_ORACLE_ABI from "../vip-675/abi/ChainlinkOracle.json";
+import COMPTROLLER_ABI from "../vip-683/abi/Comptroller.json";
 import ERC20_ABI from "../vip-683/abi/ERC20.json";
 import FRV_SOURCE_ABI from "../vip-683/abi/FRVSource.json";
 import HUB_ABI from "../vip-683/abi/Hub.json";
@@ -163,6 +168,16 @@ const reserveCut = (interest: BigNumber): BigNumber => interest.mul(RESERVE_FACT
 
 forking(FORK_BLOCK, async () => {
   const controller = new ethers.Contract(INSTITUTIONAL_VAULT_CONTROLLER, CONTROLLER_ABI, ethers.provider);
+  const comptroller = new ethers.Contract(CORE_COMPTROLLER, COMPTROLLER_ABI, ethers.provider);
+  const vFDUSD = new ethers.Contract(
+    VFDUSD,
+    [
+      "function totalBorrows() view returns (uint256)",
+      "function getCash() view returns (uint256)",
+      "function totalReserves() view returns (uint256)",
+    ],
+    ethers.provider,
+  );
   const resilientOracle = new ethers.Contract(bscmainnet.RESILIENT_ORACLE, RESILIENT_ORACLE_ABI, ethers.provider);
   const chainlinkOracle = new ethers.Contract(bscmainnet.CHAINLINK_ORACLE, CHAINLINK_ORACLE_ABI, ethers.provider);
   const sUSN = new ethers.Contract(
@@ -343,6 +358,21 @@ forking(FORK_BLOCK, async () => {
     });
   });
 
+  describe("Pre-VIP: FDUSD", () => {
+    it("FDUSD supply and borrow caps are 4.5M, CF 65%", async () => {
+      expect(await comptroller.supplyCaps(VFDUSD)).to.equal(parseUnits("4500000", 18));
+      expect(await comptroller.borrowCaps(VFDUSD)).to.equal(parseUnits("4500000", 18));
+      expect((await comptroller.markets(VFDUSD)).collateralFactorMantissa).to.equal(parseUnits("0.65", 18));
+    });
+
+    it("current usage is above both new caps", async () => {
+      const borrows = await vFDUSD.totalBorrows();
+      const supplied = (await vFDUSD.getCash()).add(borrows).sub(await vFDUSD.totalReserves());
+      expect(supplied).to.be.gt(FDUSD_SUPPLY_CAP);
+      expect(borrows).to.be.gt(FDUSD_BORROW_CAP);
+    });
+  });
+
   testVip("VIP-686 [bscmainnet] List the Noon Capital sUSN vault and rotate keeper addresses", proposal, {
     callbackAfterExecution: async txResponse => {
       await expectEvents(txResponse, [CHAINLINK_ORACLE_ABI], ["TokenConfigAdded"], [1]);
@@ -350,7 +380,16 @@ forking(FORK_BLOCK, async () => {
       await expectEvents(txResponse, [FRV_SOURCE_ABI], ["ResourceAdded", "ResourceRemoved"], [1, 0]);
       await expectEvents(txResponse, [SENTINEL_ABI], ["TrustedKeeperUpdated"], [6]);
       await expectEvents(txResponse, [SWAP_HELPER_ABI], ["BackendSignerUpdated"], [1]);
+      await expectEvents(txResponse, [COMPTROLLER_ABI], ["NewSupplyCap", "NewBorrowCap"], [1, 1]);
     },
+  });
+
+  describe("Post-VIP: FDUSD", () => {
+    it("sets the FDUSD supply cap to 3.2M and borrow cap to 2.7M, CF unchanged", async () => {
+      expect(await comptroller.supplyCaps(VFDUSD)).to.equal(FDUSD_SUPPLY_CAP);
+      expect(await comptroller.borrowCaps(VFDUSD)).to.equal(FDUSD_BORROW_CAP);
+      expect((await comptroller.markets(VFDUSD)).collateralFactorMantissa).to.equal(parseUnits("0.65", 18));
+    });
   });
 
   describe("Post-VIP: keeper rotation", () => {

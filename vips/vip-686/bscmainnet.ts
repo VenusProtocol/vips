@@ -1,4 +1,5 @@
-import { parseUnits } from "ethers/lib/utils";
+import { BigNumber } from "ethers";
+import { formatUnits, parseUnits } from "ethers/lib/utils";
 import { batch } from "src/auxiliaryCommandsAggregator";
 import { NETWORK_ADDRESSES } from "src/networkAddresses";
 import { LzChainId, ProposalType } from "src/types";
@@ -16,6 +17,7 @@ import { HUB_NAV_SENTINEL } from "../vip-673/permissions-bscmainnet";
 import { BSTOCK_PAUSE_SENTINEL } from "../vip-680/bscmainnet";
 import {
   ADAPTER_FRV,
+  CAPO_SNAPSHOT_INTERVAL,
   CHAINLINK_ORACLE,
   INSTITUTIONAL_VAULT_CONTROLLER,
   INSTITUTION_NAME,
@@ -35,7 +37,8 @@ import {
 
 // ===================================================================================================
 // VIP-686 [Multi-Chain]: list a new Noon Capital sUSN Fixed-Term Institutional Loan Vault, price sUSN from Stork
-// without Stork's 1-hour age check, and move five backend keeper and signer addresses to new keys.
+// without Stork's 1-hour age check, move five backend keeper and signer addresses to new keys, update the CAPO
+// parameters of five oracles on Ethereum and Base, and lower the BNB Chain Core FDUSD caps below usage.
 //
 // Terms are the "Noon sUSN Institution fixed-term vault check list" Notion page of 2026-12-09. VIP-684 closed the
 // VIP-683 vault on 2026-12-02, and the Critical Guardian closed the VIP-684 one on 2026-12-07; neither is on the Hub.
@@ -155,6 +158,111 @@ export const CENTRIFUGE_CLAIM_SIGNATURES = [
   "claimCancelRedeem(address)",
 ];
 
+// ───────────────────────────────────────────────────────────────────────────────────────────────────
+// CAPO update on Ethereum and Base, the VIP-683 method: growth rate = highest 15-day annualised yield over the past
+// year, rounded up to the next 0.5%, 2% floor (sUSDe set to 15%, as on BNB Chain). Snapshot gap = one month of growth
+// at the new rate, changed only where the current gap is larger. The interval stays 30 days.
+// ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+// Exchange rates below were read at these blocks, and the reset snapshots are stamped with their times.
+export const ETHEREUM_CAPO_SEED_BLOCK = 26599242;
+export const ETHEREUM_CAPO_SEED_TIMESTAMP = 1796899019; // 2026-12-10T10:36:59Z
+export const BASEMAINNET_CAPO_SEED_BLOCK = 68543480;
+export const BASEMAINNET_CAPO_SEED_TIMESTAMP = 1796899071; // 2026-12-10T10:37:51Z
+
+const bps = (exchangeRate: BigNumber, gapBps: number) => exchangeRate.mul(gapBps).div(10000);
+
+type CapoUpdate = {
+  name: string;
+  oracle: string;
+  dstChainId: LzChainId;
+  annualGrowthRate: BigNumber;
+  // Present when the snapshot is reset to exchangeRate + gap at timestamp. setGap: the gap itself changes too.
+  reseed?: { exchangeRate: BigNumber; gap: BigNumber; setGap: boolean; timestamp: number };
+};
+
+const SUSDS_SEED_RATE = BigNumber.from("1119272083050565308");
+const BASE_WSTETH_SEED_RATE = BigNumber.from("1251473454955466183");
+
+export const CAPO_UPDATES: CapoUpdate[] = [
+  {
+    name: "sUSDe",
+    oracle: "0xaE847E81ff6dD2bdFB1fD563ccB4f848c74D2B70",
+    dstChainId: LzChainId.ethereum,
+    annualGrowthRate: parseUnits("0.15", 18), // from 28.27%
+    reseed: {
+      exchangeRate: BigNumber.from("1262679521487172805"),
+      gap: BigNumber.from("27758545482379548"), // unchanged, 2.2%
+      setGap: false,
+      timestamp: ETHEREUM_CAPO_SEED_TIMESTAMP,
+    },
+  },
+  {
+    name: "sUSDS",
+    oracle: "0xEC3865a8a5DCb8C507781DA17A38b754E3d01C50",
+    dstChainId: LzChainId.ethereum,
+    annualGrowthRate: parseUnits("0.045", 18), // from 16.24%
+    reseed: {
+      exchangeRate: SUSDS_SEED_RATE,
+      gap: bps(SUSDS_SEED_RATE, 38), // from 1.27%
+      setGap: true,
+      timestamp: ETHEREUM_CAPO_SEED_TIMESTAMP,
+    },
+  },
+  {
+    name: "weETHs",
+    oracle: "0x47F7A7f3486b08A019E0c10Af969ADC4B6E415Cd",
+    dstChainId: LzChainId.ethereum,
+    annualGrowthRate: parseUnits("0.04", 18), // from 4.52%
+    reseed: {
+      exchangeRate: BigNumber.from("1068886201704153265"),
+      gap: BigNumber.from("3904016098263516"), // unchanged, 0.36%
+      setGap: false,
+      timestamp: ETHEREUM_CAPO_SEED_TIMESTAMP,
+    },
+  },
+  // Snapshot refreshed on 2026-12-04, so only the growth rate changes; the 0.17% gap stays.
+  {
+    name: "LBTC",
+    oracle: "0x54B033D102db7DD734E0Ad649463E90fFA78D853",
+    dstChainId: LzChainId.ethereum,
+    annualGrowthRate: parseUnits("0.025", 18), // from 2%
+  },
+  // CAPO is off on this oracle (no growth rate, interval or snapshot), so this is its first snapshot.
+  {
+    name: "wstETH (Base)",
+    oracle: "0xDDD4F0836c8016E11fC6741A4886E97B3c3d20C1",
+    dstChainId: LzChainId.basemainnet,
+    annualGrowthRate: parseUnits("0.035", 18),
+    reseed: {
+      exchangeRate: BASE_WSTETH_SEED_RATE,
+      gap: bps(BASE_WSTETH_SEED_RATE, 29),
+      setGap: true,
+      timestamp: BASEMAINNET_CAPO_SEED_TIMESTAMP,
+    },
+  },
+];
+
+// ───────────────────────────────────────────────────────────────────────────────────────────────────
+// FDUSD wind-down, BNB Chain Core: both caps go below current usage (≈3.27M supplied, ≈2.76M borrowed), so new
+// supply and new borrowing stop. CF stays at 65%.
+// ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+export const CORE_COMPTROLLER = NETWORK_ADDRESSES.bscmainnet.UNITROLLER;
+export const VFDUSD = "0xC4eF4229FEc74Ccfe17B2bdeF7715fAC740BA0ba";
+export const FDUSD_SUPPLY_CAP = parseUnits("3200000", 18); // from 4,500,000
+export const FDUSD_BORROW_CAP = parseUnits("2700000", 18); // from 4,500,000
+
+const pct = (rate: BigNumber) => `${+formatUnits(rate.mul(100), 18)}%`;
+const capoList = CAPO_UPDATES.map(({ name, oracle, annualGrowthRate, reseed }) => {
+  const snapshot = reseed
+    ? `snapshot reset to ${formatUnits(reseed.exchangeRate.add(reseed.gap), 18)} (gap ${pct(
+        reseed.gap.mul(parseUnits("1", 18)).div(reseed.exchangeRate),
+      )}${reseed.setGap ? ", new" : ", unchanged"})`
+    : "snapshot and gap unchanged";
+  return `- **${name}** (${oracle}): growth rate ${pct(annualGrowthRate)}, ${snapshot}`;
+}).join("\n");
+
 const giveCallPermission = (contract: string, signature: string, account: string) => ({
   target: ACCESS_CONTROL_MANAGER,
   signature: "giveCallPermission(address,string,address)",
@@ -170,50 +278,30 @@ const revokeCallPermission = (contract: string, signature: string, account: stri
 export const vip686 = () => {
   const meta = {
     version: "v2",
-    title:
-      "VIP-686 [Multi-Chain] List the Noon Capital sUSN Fixed-Term Institutional Loan Vault and Rotate Keeper Addresses",
+    title: "VIP-686 [Multi-Chain] sUSN Oracle Fix and Noon Capital Vault, Keeper Rotation, CAPO Update and FDUSD Caps",
     description: `#### Summary
 
-If passed, this VIP will, on BNB Chain:
+If passed, this VIP will:
 
-1. Price sUSN from Stork's feed without Stork's 1-hour age check, so the ChainlinkOracle's 3,900s limit alone judges freshness
-2. List a 30-day fixed-term vault for Noon Capital: up to 150,000 U at a 6% fixed APY, collateralised by 172,812 sUSN
-3. Register the vault as a resource of the U Liquidity Hub
+1. **sUSN oracle fix and Noon Capital vault (BNB Chain)**: price sUSN from Stork without Stork's 1-hour age check, and list a 30-day fixed-term Noon Capital vault collateralised by sUSN.
+2. **Keeper rotation (BNB Chain, Ethereum, Arbitrum One, Base)**: move five backend keeper and signer addresses to new keys. Each old address loses every right it held.
+3. **CAPO update (Ethereum, Base) and FDUSD caps (BNB Chain)**: retune the CAPO parameters of five oracles, and lower the Core FDUSD caps below current usage.
 
-And it will move five keeper and signer addresses run by Venus backend services to new keys, on BNB Chain and, for the Emergency Brake keeper, also on Ethereum, Arbitrum One and Base. Each old address loses every right it held.
+#### 1. sUSN oracle fix and Noon Capital vault
 
-#### sUSN oracle
+The VIP-683 adapter ${OLD_SUSN_STORK_FEED} reads Stork (${STORK}, feed ${SUSN_STORK_FEED_ID}) with Stork's own 1-hour age check. The feed is pushed about 20 seconds after its value turns one hour old, so every sUSN price read reverted for those seconds each hour, blocking drawdown, collateral withdrawal and liquidations. The new adapter ${SUSN_STORK_FEED} reads the same feed without that check; the ChainlinkOracle's 3,900s maxStalePeriod still bounds freshness.
 
-VIP-683 priced sUSN through the StorkChainlinkAdapter ${OLD_SUSN_STORK_FEED}, which reads Stork (${STORK}, feed ${SUSN_STORK_FEED_ID}) with Stork's own 1-hour age check. The feed is pushed hourly, about 20 seconds after its value turns one hour old, so every sUSN price read reverted for those seconds each hour, blocking drawdown, collateral withdrawal during Lock and liquidations.
+Vault ${NOON_VAULT} (${VAULT_NAME}): up to 150,000 U (${U}) at a 6% fixed APY (10% reserve factor), against 172,812 sUSN (${SUSN}) from ${INSTITUTION_OPERATOR}, 0.01% margin. Open 1 day, Lock 30 days, Settlement 3 days. Liquidation threshold 86%, incentive 10%, late penalty 10%: with the coupon, a full drawdown reaches the threshold if sUSN falls to ≈$1.014. The liquidator bot ${LIQUIDATOR_BOT} and the Ops Fund multisig ${OPS_FUND_MULTISIG} are already whitelisted on the LiquidationAdapter (${LIQUIDATION_ADAPTER}).
 
-The new adapter ${SUSN_STORK_FEED} reads the same feed without that check. The ChainlinkOracle keeps its 3,900s maxStalePeriod for sUSN: one hourly push plus 5 minutes. Between 16 November and 9 December 2026 the value was at most 3,624 seconds old when the next push landed. sUSN stays priced by the ChainlinkOracle alone on the ResilientOracle.
+Commands:
 
-#### Vault terms
+- ChainlinkOracle (${CHAINLINK_ORACLE}).setTokenConfig(sUSN, ${SUSN_STORK_FEED}, ${MAX_STALE_PERIOD}): switch sUSN to the new adapter.
+- InstitutionalVaultController (${INSTITUTIONAL_VAULT_CONTROLLER}).createVault(...): create the vault.
+- U FRV source (${U_FRV_SOURCE}).addResource(${NOON_VAULT}, ${ADAPTER_FRV}): register the vault on the U Liquidity Hub.
 
-- Vault: ${NOON_VAULT} · Share: ${VAULT_NAME} (${VAULT_SYMBOL})
-- Loan asset: U (${U}) · Collateral: sUSN (${SUSN})
-- Institution operator: ${INSTITUTION_OPERATOR}
-- Fixed APY: 6% · Reserve factor: 10% (5.4% supply APY)
-- Borrow cap: min 10 U / max 150,000 U · Minimum supplier deposit: none
-- Open: 1 day · Lock: 30 days · Settlement window: 3 days
-- Collateral: 172,812 sUSN (≈ $214,287 at $1.24) · Margin rate: 0.01% (17.2812 sUSN)
-- Liquidation threshold: 86% · Liquidation incentive: 10% · Late penalty: 10%
+Precondition: until execution, no other vault may be created for the operator and the vault implementation must not change, or the vault lands at another address.
 
-At the full drawdown the loan is ≈70% of the collateral value. With the coupon (≈150,740 U) it reaches the 86% threshold if sUSN falls ≈18%, to ≈$1.014. The 80% margin call (≈$1.090) is monitored off-chain.
-
-The liquidator bot ${LIQUIDATOR_BOT} and the Venus Operational Fund Multisig ${OPS_FUND_MULTISIG} are already whitelisted on the LiquidationAdapter (${LIQUIDATION_ADAPTER}) for every institutional vault.
-
-**Liquidity Hub.** The vault becomes a resource of the U Hub's FRV source (${U_FRV_SOURCE}) behind the AdapterFRV ${ADAPTER_FRV}.
-
-**Considerations.**
-
-- The 0.01% margin lets Noon open the vault with 17.2812 sUSN and deposit the rest during the 1-day Open period. If the collateral is incomplete when Open ends and at least 10 U was raised, the vault fails: lenders get their U back without interest and share the margin (≈ $21).
-- USN is valued at $1, so a USN depeg would not lower sUSN's price. Noon issues sUSN and borrows against it.
-- If the feed goes over 3,900 seconds without a push, sUSN pricing reverts until the next push.
-- Noon can pause sUSN on BNB Chain or blacklist any address, the vault included.
-- Precondition: until execution, no other vault may be created for ${INSTITUTION_OPERATOR} and the vault implementation must not change.
-
-#### Keeper rotation
+#### 2. Keeper rotation
 
 | Role | Old address | New address |
 | --- | --- | --- |
@@ -223,36 +311,28 @@ The liquidator bot ${LIQUIDATOR_BOT} and the Venus Operational Fund Multisig ${O
 | Swap backend signer | ${OLD_SWAP_SIGNER} | ${NEW_SWAP_SIGNER} |
 | Liquidity Hub Centrifuge claim keeper | ${OLD_CENTRIFUGE_KEEPER} | ${NEW_CENTRIFUGE_KEEPER} |
 
-Each new address receives exactly the rights the old one uses, and the old one loses them in the same step:
+Commands:
 
-- **Emergency Brake keeper**: trusted keeper of the DeviationSentinel (${DEVIATION_SENTINEL}), HubNavDeviationSentinel (${HUB_NAV_SENTINEL}) and BStockPauseSentinel (${BSTOCK_PAUSE_SENTINEL}) on BNB Chain, and of the DeviationSentinel on Ethereum (${ETHEREUM_DEVIATION_SENTINEL}), Arbitrum One (${ARBITRUMONE_DEVIATION_SENTINEL}) and Base (${BASEMAINNET_DEVIATION_SENTINEL}).
-- **DeviationBoundedOracle keeper**: updateMinPrice, updateMaxPrice, exitProtectionMode and syncPriceBoundsAndProtections on the DeviationBoundedOracle (${DEVIATION_BOUNDED_ORACLE}).
-- **Prime V2 cycle keeper**: issue, issueBatch, burn, burnBatch and recordCycleSnapshot on PrimeV2 (${PRIME_V2}). The old keeper also loses initializeStakers and finalizeInitialization on the PrimeLeaderboard (${PRIME_LEADERBOARD}); the new one does not get them, because the leaderboard is initialised and both functions now revert.
-- **Swap backend signer**: the backendSigner of the SwapHelper (${SWAP_HELPER}), the one key whose signature the SwapHelper accepts for a swap.
-- **Liquidity Hub Centrifuge claim keeper**: claimDeposit, claimRedeem, claimCancelDeposit and claimCancelRedeem on the USDT (${CENTRIFUGE_SOURCE_USDT}) and USDC (${CENTRIFUGE_SOURCE_USDC}) Centrifuge sources.
+- setTrustedKeeper(new, true) then setTrustedKeeper(old, false) on the DeviationSentinel (${DEVIATION_SENTINEL}), HubNavDeviationSentinel (${HUB_NAV_SENTINEL}) and BStockPauseSentinel (${BSTOCK_PAUSE_SENTINEL}) on BNB Chain, and on the DeviationSentinel on Ethereum (${ETHEREUM_DEVIATION_SENTINEL}), Arbitrum One (${ARBITRUMONE_DEVIATION_SENTINEL}) and Base (${BASEMAINNET_DEVIATION_SENTINEL}).
+- SwapHelper (${SWAP_HELPER}).setBackendSigner(${NEW_SWAP_SIGNER}): the SwapHelper accepts one signer, so the old key stops working here.
+- AccessControlManager giveCallPermission to the new key and revokeCallPermission from the old one, for: updateMinPrice, updateMaxPrice, exitProtectionMode, syncPriceBoundsAndProtections on the DeviationBoundedOracle (${DEVIATION_BOUNDED_ORACLE}); issue, issueBatch, burn, burnBatch, recordCycleSnapshot on PrimeV2 (${PRIME_V2}); claimDeposit, claimRedeem, claimCancelDeposit, claimCancelRedeem on the USDT (${CENTRIFUGE_SOURCE_USDT}) and USDC (${CENTRIFUGE_SOURCE_USDC}) Centrifuge sources. The old Prime keeper also loses initializeStakers and finalizeInitialization on the PrimeLeaderboard (${PRIME_LEADERBOARD}), not re-granted since both now revert. These 34 calls run as one AuxiliaryCommandsAggregator batch.
 
-#### Actions
+The backend services switch to the new keys when this VIP executes. On Ethereum, Arbitrum One and Base the old Emergency Brake keeper stays trusted until each chain's timelock delay passes.
 
-1. Point sUSN's ChainlinkOracle (${CHAINLINK_ORACLE}) feed at the new adapter: setTokenConfig(sUSN, ${SUSN_STORK_FEED}, ${MAX_STALE_PERIOD}).
-2. Create the Noon Capital vault on the InstitutionalVaultController (${INSTITUTIONAL_VAULT_CONTROLLER}): createVault(...).
-3. Register the vault on the U Hub's FRV source: addResource(${NOON_VAULT}, ${ADAPTER_FRV}).
-4. On each of the three BNB Chain sentinels: setTrustedKeeper(${NEW_EBRAKE_KEEPER}, true), then setTrustedKeeper(${OLD_EBRAKE_KEEPER}, false).
-5. On the DeviationSentinel on Ethereum, Arbitrum One and Base, through the Omnichain Governance Executor: the same two calls.
-6. On the SwapHelper: setBackendSigner(${NEW_SWAP_SIGNER}).
-7. On the AccessControlManager, for each of the four DeviationBoundedOracle keeper functions: giveCallPermission to ${NEW_DBO_KEEPER}, revokeCallPermission from ${OLD_DBO_KEEPER}.
-8. On the AccessControlManager, for each of the five PrimeV2 cycle functions: giveCallPermission to ${NEW_PRIME_V2_KEEPER}, revokeCallPermission from ${OLD_PRIME_V2_KEEPER}; then revokeCallPermission of the two PrimeLeaderboard seeding functions from ${OLD_PRIME_V2_KEEPER}.
-9. On the AccessControlManager, for each of the four claim functions on each Centrifuge source: giveCallPermission to ${NEW_CENTRIFUGE_KEEPER}, revokeCallPermission from ${OLD_CENTRIFUGE_KEEPER}.
+#### 3. CAPO update and FDUSD caps
 
-Steps 7 to 9 (34 calls) run as one batch of the AuxiliaryCommandsAggregator, which holds the AccessControlManager's admin role only while the batch runs.
+CAPO follows the BNB Chain update in VIP-683: growth rate = the highest 15-day annualised yield over the past year, rounded up to the next 0.5%, 2% floor (sUSDe 15%, as on BNB Chain). The snapshot gap is one month of growth at the new rate, changed only where the current gap is larger. The interval stays 30 days. Reset snapshots are the exchange rate at Ethereum block ${ETHEREUM_CAPO_SEED_BLOCK} / Base block ${BASEMAINNET_CAPO_SEED_BLOCK} plus the gap. Base wstETH has CAPO switched off today; this turns it on.
 
-The Normal Timelock already holds every function this VIP calls on BNB Chain, and setTrustedKeeper on each remote DeviationSentinel.
+${capoList}
 
-#### Notes
+Commands, on each oracle through the Omnichain Governance Executor: setSnapshot(rate + gap, seed time) where the snapshot is reset, setGrowthRate(rate, 30 days), and setSnapshotGap for sUSDS and Base wstETH.
 
-- The keepers' backend services switch to the new keys when this VIP executes. Until they do, the services sign with keys that no longer hold any right, and the keeper jobs on these contracts fail without effect.
-- The SwapHelper accepts one signer at a time, so swaps signed with the old key revert from step 6 until the backend signs with the new key.
-- The Risk Steward and interest accrual keeper is rotated off chain: the functions it calls are open to any caller, so it holds no right to move.
-- The remote chains apply step 5 after their own timelock delay, so on Ethereum, Arbitrum One and Base the old Emergency Brake keeper stays trusted until then.
+FDUSD is being wound down. Its caps on the Core Comptroller (${CORE_COMPTROLLER}) go below current usage (≈3.27M supplied, ≈2.76M borrowed), so new supply and borrowing stop; existing positions, withdrawals, repayments and liquidations are unaffected. CF stays at 65%.
+
+- _setMarketSupplyCaps([vFDUSD ${VFDUSD}], [3,200,000]): from 4,500,000.
+- _setMarketBorrowCaps([vFDUSD], [2,700,000]): from 4,500,000.
+
+The Normal Timelocks already hold every function this VIP calls, on every chain.
 
 #### Voting options
 
@@ -354,6 +434,46 @@ The Normal Timelock already holds every function this VIP calls on BNB Chain, an
         ],
         { raw: true },
       ),
+
+      // ────────────────────────────────────────────────────────────────
+      // 10. FDUSD caps, BNB Chain Core
+      // ────────────────────────────────────────────────────────────────
+      {
+        target: CORE_COMPTROLLER,
+        signature: "_setMarketSupplyCaps(address[],uint256[])",
+        params: [[VFDUSD], [FDUSD_SUPPLY_CAP]],
+      },
+      {
+        target: CORE_COMPTROLLER,
+        signature: "_setMarketBorrowCaps(address[],uint256[])",
+        params: [[VFDUSD], [FDUSD_BORROW_CAP]],
+      },
+
+      // ────────────────────────────────────────────────────────────────
+      // 11. CAPO, Ethereum and Base. setSnapshot precedes setGrowthRate, as in VIP-530 and VIP-659: on the Base
+      //     wstETH oracle, an interval with no snapshot would let updateSnapshot() collapse the cap to the gap alone
+      // ────────────────────────────────────────────────────────────────
+      ...CAPO_UPDATES.flatMap(({ oracle, dstChainId, annualGrowthRate, reseed }) => [
+        ...(reseed
+          ? [
+              {
+                target: oracle,
+                signature: "setSnapshot(uint256,uint256)",
+                params: [reseed.exchangeRate.add(reseed.gap), reseed.timestamp],
+                dstChainId,
+              },
+            ]
+          : []),
+        {
+          target: oracle,
+          signature: "setGrowthRate(uint256,uint256)",
+          params: [annualGrowthRate, CAPO_SNAPSHOT_INTERVAL],
+          dstChainId,
+        },
+        ...(reseed?.setGap
+          ? [{ target: oracle, signature: "setSnapshotGap(uint256)", params: [reseed.gap], dstChainId }]
+          : []),
+      ]),
     ],
     meta,
     ProposalType.REGULAR,
