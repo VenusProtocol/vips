@@ -1,0 +1,32 @@
+[
+  {
+    "type": "function",
+    "name": "backendSigner",
+    "constant": true,
+    "stateMutability": "view",
+    "payable": false,
+    "inputs": [],
+    "outputs": [
+      {
+        "type": "address"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "anonymous": false,
+    "name": "BackendSignerUpdated",
+    "inputs": [
+      {
+        "type": "address",
+        "name": "oldSigner",
+        "indexed": true
+      },
+      {
+        "type": "address",
+        "name": "newSigner",
+        "indexed": true
+      }
+    ]
+  }
+]

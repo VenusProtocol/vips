@@ -1,0 +1,35 @@
+[
+  {
+    "type": "function",
+    "name": "trustedKeepers",
+    "constant": true,
+    "stateMutability": "view",
+    "payable": false,
+    "inputs": [
+      {
+        "type": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "type": "bool"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "anonymous": false,
+    "name": "TrustedKeeperUpdated",
+    "inputs": [
+      {
+        "type": "address",
+        "name": "keeper",
+        "indexed": true
+      },
+      {
+        "type": "bool",
+        "name": "isTrusted"
+      }
+    ]
+  }
+]

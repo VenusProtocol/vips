@@ -9,6 +9,15 @@ import { expectEvents, initMainnetUser } from "src/utils";
 import { forking, testVip } from "src/vip-framework";
 import { bypassStalePrices } from "src/vip-framework/oracleStaleness";
 
+import { SWAP_HELPER } from "../../vips/vip-576/bscmainnet";
+import { KEEPER_ADDRESS as OLD_EBRAKE_KEEPER } from "../../vips/vip-590/bscmainnet";
+import { DEVIATION_BOUNDED_ORACLE, KEEPER as OLD_DBO_KEEPER } from "../../vips/vip-617/bscmainnet";
+import { KEEPER as OLD_PRIME_V2_KEEPER, PRIME_LEADERBOARD, PRIME_V2 } from "../../vips/vip-637/bscmainnet";
+import {
+  CENTRIFUGE_SOURCE_USDC,
+  CENTRIFUGE_SOURCE_USDT,
+  KEEPER as OLD_CENTRIFUGE_KEEPER,
+} from "../../vips/vip-666/bscmainnet";
 import {
   ADAPTER_FRV,
   INSTITUTIONAL_VAULT_CONTROLLER,
@@ -26,6 +35,9 @@ import {
   NOON_VAULT as VIP_683_VAULT,
 } from "../../vips/vip-683/bscmainnet";
 import vip686, {
+  BSC_SENTINELS,
+  CENTRIFUGE_CLAIM_SIGNATURES,
+  DBO_KEEPER_SIGNATURES,
   FIXED_APY,
   IDEAL_COLLATERAL_AMOUNT,
   LATE_PENALTY_RATE,
@@ -37,15 +49,24 @@ import vip686, {
   MAX_BORROW_CAP,
   MIN_BORROW_CAP,
   MIN_SUPPLIER_DEPOSIT,
+  NEW_CENTRIFUGE_KEEPER,
+  NEW_DBO_KEEPER,
+  NEW_EBRAKE_KEEPER,
+  NEW_PRIME_V2_KEEPER,
+  NEW_SWAP_SIGNER,
   NOON_VAULT,
   OLD_SUSN_STORK_FEED,
+  OLD_SWAP_SIGNER,
   OPEN_DURATION,
+  PRIME_LEADERBOARD_SEEDING_SIGNATURES,
+  PRIME_V2_KEEPER_SIGNATURES,
   RESERVE_FACTOR,
   SETTLEMENT_WINDOW,
   SUSN_STORK_FEED,
   VAULT_NAME,
   VAULT_SYMBOL,
 } from "../../vips/vip-686/bscmainnet";
+import ACM_ABI from "../vip-654/abi/accessControlManager.json";
 import CHAINLINK_ORACLE_ABI from "../vip-675/abi/ChainlinkOracle.json";
 import ERC20_ABI from "../vip-683/abi/ERC20.json";
 import FRV_SOURCE_ABI from "../vip-683/abi/FRVSource.json";
@@ -54,7 +75,9 @@ import POSITION_TOKEN_ABI from "../vip-683/abi/InstitutionPositionToken.json";
 import VAULT_ABI from "../vip-683/abi/InstitutionalLoanVault.json";
 import CONTROLLER_ABI from "../vip-683/abi/InstitutionalVaultController.json";
 import RESILIENT_ORACLE_ABI from "../vip-683/abi/ResilientOracle.json";
+import SENTINEL_ABI from "./abi/Sentinel.json";
 import STORK_ADAPTER_ABI from "./abi/StorkChainlinkAdapter.json";
+import SWAP_HELPER_ABI from "./abi/SwapHelper.json";
 
 const { bscmainnet } = NETWORK_ADDRESSES;
 
@@ -95,6 +118,37 @@ const STORK_VALUE_SLOT = keccak256(defaultAbiCoder.encode(["bytes32", "uint256"]
 const STORK_VALID_TIME_PERIOD = 3600;
 
 const MANTISSA_ONE = parseUnits("1", 18);
+
+// Every ACM right a rotated keeper holds: [target, signature, old keeper, new keeper]. The PrimeLeaderboard seeding
+// rights are only revoked, so their new keeper is the zero address.
+const ROTATED_PERMISSIONS: [string, string, string, string][] = [
+  ...DBO_KEEPER_SIGNATURES.map((sig): [string, string, string, string] => [
+    DEVIATION_BOUNDED_ORACLE,
+    sig,
+    OLD_DBO_KEEPER,
+    NEW_DBO_KEEPER,
+  ]),
+  ...PRIME_V2_KEEPER_SIGNATURES.map((sig): [string, string, string, string] => [
+    PRIME_V2,
+    sig,
+    OLD_PRIME_V2_KEEPER,
+    NEW_PRIME_V2_KEEPER,
+  ]),
+  ...PRIME_LEADERBOARD_SEEDING_SIGNATURES.map((sig): [string, string, string, string] => [
+    PRIME_LEADERBOARD,
+    sig,
+    OLD_PRIME_V2_KEEPER,
+    ethers.constants.AddressZero,
+  ]),
+  ...[CENTRIFUGE_SOURCE_USDT, CENTRIFUGE_SOURCE_USDC].flatMap(source =>
+    CENTRIFUGE_CLAIM_SIGNATURES.map((sig): [string, string, string, string] => [
+      source,
+      sig,
+      OLD_CENTRIFUGE_KEEPER,
+      NEW_CENTRIFUGE_KEEPER,
+    ]),
+  ),
+];
 
 // ERC4626 redemption with the vault's virtual asset/share offset of 1.
 const previewRedeemAt = (shares: BigNumber, totalAssets: BigNumber, totalSupply: BigNumber): BigNumber =>
@@ -144,6 +198,14 @@ forking(FORK_BLOCK, async () => {
       "function isWhitelistedLiquidator(address) view returns (bool)",
       "function isWhitelistedSettler(address) view returns (bool)",
     ],
+    ethers.provider,
+  );
+
+  const acm = new ethers.Contract(bscmainnet.ACCESS_CONTROL_MANAGER, ACM_ABI, ethers.provider);
+  const swapHelper = new ethers.Contract(SWAP_HELPER, SWAP_HELPER_ABI, ethers.provider);
+  const primeLeaderboard = new ethers.Contract(
+    PRIME_LEADERBOARD,
+    ["function stakersInitialized() view returns (bool)"],
     ethers.provider,
   );
 
@@ -254,12 +316,64 @@ forking(FORK_BLOCK, async () => {
     });
   });
 
-  testVip("VIP-686 [bscmainnet] List the Noon Capital sUSN vault", proposal, {
+  describe("Pre-VIP: keeper rotation", () => {
+    it("the old Emergency Brake keeper is trusted on the three BNB Chain sentinels, the new one is not", async () => {
+      for (const address of BSC_SENTINELS) {
+        const sentinel = new ethers.Contract(address, SENTINEL_ABI, ethers.provider);
+        expect(await sentinel.trustedKeepers(OLD_EBRAKE_KEEPER), address).to.equal(true);
+        expect(await sentinel.trustedKeepers(NEW_EBRAKE_KEEPER), address).to.equal(false);
+      }
+    });
+
+    it("every rotated ACM right is held by the old keeper and not by the new one", async () => {
+      for (const [target, sig, oldKeeper, newKeeper] of ROTATED_PERMISSIONS) {
+        expect(await acm.isAllowedToCall(oldKeeper, sig, { from: target }), `${sig} on ${target}`).to.equal(true);
+        if (newKeeper !== ethers.constants.AddressZero) {
+          expect(await acm.isAllowedToCall(newKeeper, sig, { from: target }), `${sig} on ${target}`).to.equal(false);
+        }
+      }
+    });
+
+    it("the PrimeLeaderboard is initialised, so its seeding functions are not granted again", async () => {
+      expect(await primeLeaderboard.stakersInitialized()).to.equal(true);
+    });
+
+    it("the SwapHelper's backend signer is the old one", async () => {
+      expect(await swapHelper.backendSigner()).to.equal(OLD_SWAP_SIGNER);
+    });
+  });
+
+  testVip("VIP-686 [bscmainnet] List the Noon Capital sUSN vault and rotate keeper addresses", proposal, {
     callbackAfterExecution: async txResponse => {
       await expectEvents(txResponse, [CHAINLINK_ORACLE_ABI], ["TokenConfigAdded"], [1]);
       await expectEvents(txResponse, [CONTROLLER_ABI], ["VaultCreated"], [1]);
       await expectEvents(txResponse, [FRV_SOURCE_ABI], ["ResourceAdded", "ResourceRemoved"], [1, 0]);
+      await expectEvents(txResponse, [SENTINEL_ABI], ["TrustedKeeperUpdated"], [6]);
+      await expectEvents(txResponse, [SWAP_HELPER_ABI], ["BackendSignerUpdated"], [1]);
     },
+  });
+
+  describe("Post-VIP: keeper rotation", () => {
+    it("only the new Emergency Brake keeper is trusted on the three BNB Chain sentinels", async () => {
+      for (const address of BSC_SENTINELS) {
+        const sentinel = new ethers.Contract(address, SENTINEL_ABI, ethers.provider);
+        expect(await sentinel.trustedKeepers(NEW_EBRAKE_KEEPER), address).to.equal(true);
+        expect(await sentinel.trustedKeepers(OLD_EBRAKE_KEEPER), address).to.equal(false);
+      }
+    });
+
+    it("every rotated ACM right moved from the old keeper to the new one", async () => {
+      for (const [target, sig, oldKeeper, newKeeper] of ROTATED_PERMISSIONS) {
+        expect(await acm.isAllowedToCall(oldKeeper, sig, { from: target }), `${sig} on ${target}`).to.equal(false);
+        if (newKeeper !== ethers.constants.AddressZero) {
+          expect(await acm.isAllowedToCall(newKeeper, sig, { from: target }), `${sig} on ${target}`).to.equal(true);
+        }
+      }
+    });
+
+    it("the SwapHelper's backend signer is the new one", async () => {
+      expect(await swapHelper.backendSigner()).to.equal(NEW_SWAP_SIGNER);
+    });
   });
 
   describe("Post-VIP", () => {
