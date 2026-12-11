@@ -36,7 +36,7 @@ import {
 } from "../vip-683/bscmainnet";
 
 // ===================================================================================================
-// VIP-686 [Multi-Chain]: list a new Noon Capital sUSN Fixed-Term Institutional Loan Vault, price sUSN from Stork
+// VIP-686 [BNB Chain, Ethereum, Arbitrum One, Base]: list a new Noon Capital sUSN Fixed-Term Institutional Loan Vault, price sUSN from Stork
 // without Stork's 1-hour age check, move five backend keeper and signer addresses to new keys, update the CAPO
 // parameters of five oracles on Ethereum and Base, and lower the BNB Chain Core FDUSD caps below usage.
 //
@@ -278,7 +278,8 @@ const revokeCallPermission = (contract: string, signature: string, account: stri
 export const vip686 = () => {
   const meta = {
     version: "v2",
-    title: "VIP-686 [Multi-Chain] sUSN Oracle Fix and Noon Capital Vault, Keeper Rotation, CAPO Update and FDUSD Caps",
+    title:
+      "VIP-686 [BNB Chain, Ethereum, Arbitrum One, Base] sUSN Oracle Fix and Noon Capital Vault, Keeper Rotation, CAPO Update and FDUSD Caps",
     description: `#### Summary
 
 If passed, this VIP will:
@@ -303,13 +304,11 @@ Precondition: until execution, no other vault may be created for the operator an
 
 #### 2. Keeper rotation
 
-| Role | Old address | New address |
-| --- | --- | --- |
-| Emergency Brake keeper | ${OLD_EBRAKE_KEEPER} | ${NEW_EBRAKE_KEEPER} |
-| DeviationBoundedOracle keeper | ${OLD_DBO_KEEPER} | ${NEW_DBO_KEEPER} |
-| Prime V2 cycle keeper | ${OLD_PRIME_V2_KEEPER} | ${NEW_PRIME_V2_KEEPER} |
-| Swap backend signer | ${OLD_SWAP_SIGNER} | ${NEW_SWAP_SIGNER} |
-| Liquidity Hub Centrifuge claim keeper | ${OLD_CENTRIFUGE_KEEPER} | ${NEW_CENTRIFUGE_KEEPER} |
+- **Emergency Brake keeper**: ${OLD_EBRAKE_KEEPER} → ${NEW_EBRAKE_KEEPER}
+- **DeviationBoundedOracle keeper**: ${OLD_DBO_KEEPER} → ${NEW_DBO_KEEPER}
+- **Prime V2 cycle keeper**: ${OLD_PRIME_V2_KEEPER} → ${NEW_PRIME_V2_KEEPER}
+- **Swap backend signer**: ${OLD_SWAP_SIGNER} → ${NEW_SWAP_SIGNER}
+- **Liquidity Hub Centrifuge claim keeper**: ${OLD_CENTRIFUGE_KEEPER} → ${NEW_CENTRIFUGE_KEEPER}
 
 Commands:
 
