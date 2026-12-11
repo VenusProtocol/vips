@@ -86,7 +86,7 @@ import SWAP_HELPER_ABI from "./abi/SwapHelper.json";
 
 const { bscmainnet } = NETWORK_ADDRESSES;
 
-const FORK_BLOCK = 138325900;
+const FORK_BLOCK = 138639800; // after the batch was seeded at index 9 (block 138,639,759)
 
 // The VIP-684 Noon vault, closed by the Critical Guardian on 2026-12-07. VIP-684 closed the VIP-683 one.
 const VIP_684_VAULT = "0x7967aA085051cFd1412E14a8Be8466bb31ee4d68";

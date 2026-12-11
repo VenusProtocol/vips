@@ -432,7 +432,7 @@ The Normal Timelocks already hold every function this VIP calls, on every chain.
             revokeCallPermission(CENTRIFUGE_SOURCE_USDC, sig, OLD_CENTRIFUGE_KEEPER),
           ]),
         ],
-        { raw: true },
+        { raw: true, seededIndex: 9 },
       ),
 
       // ────────────────────────────────────────────────────────────────
