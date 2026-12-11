@@ -315,7 +315,7 @@ Commands:
 
 - setTrustedKeeper(new, true) then setTrustedKeeper(old, false) on the DeviationSentinel (${DEVIATION_SENTINEL}), HubNavDeviationSentinel (${HUB_NAV_SENTINEL}) and BStockPauseSentinel (${BSTOCK_PAUSE_SENTINEL}) on BNB Chain, and on the DeviationSentinel on Ethereum (${ETHEREUM_DEVIATION_SENTINEL}), Arbitrum One (${ARBITRUMONE_DEVIATION_SENTINEL}) and Base (${BASEMAINNET_DEVIATION_SENTINEL}).
 - SwapHelper (${SWAP_HELPER}).setBackendSigner(${NEW_SWAP_SIGNER}): the SwapHelper accepts one signer, so the old key stops working here.
-- AccessControlManager giveCallPermission to the new key and revokeCallPermission from the old one, for: updateMinPrice, updateMaxPrice, exitProtectionMode, syncPriceBoundsAndProtections on the DeviationBoundedOracle (${DEVIATION_BOUNDED_ORACLE}); issue, issueBatch, burn, burnBatch, recordCycleSnapshot on PrimeV2 (${PRIME_V2}); claimDeposit, claimRedeem, claimCancelDeposit, claimCancelRedeem on the USDT (${CENTRIFUGE_SOURCE_USDT}) and USDC (${CENTRIFUGE_SOURCE_USDC}) Centrifuge sources. The old Prime keeper also loses initializeStakers and finalizeInitialization on the PrimeLeaderboard (${PRIME_LEADERBOARD}), not re-granted since both now revert. These 34 calls run as one AuxiliaryCommandsAggregator batch.
+- AccessControlManager giveCallPermission to the new key and revokeCallPermission from the old one, for: updateMinPrice, updateMaxPrice, exitProtectionMode, syncPriceBoundsAndProtections on the DeviationBoundedOracle (${DEVIATION_BOUNDED_ORACLE}); issue, issueBatch, burn, burnBatch, recordCycleSnapshot on PrimeV2 (${PRIME_V2}); claimDeposit, claimRedeem, claimCancelDeposit, claimCancelRedeem on the USDT (${CENTRIFUGE_SOURCE_USDT}) and USDC (${CENTRIFUGE_SOURCE_USDC}) Centrifuge sources. The old Prime keeper also loses initializeStakers and finalizeInitialization on the PrimeLeaderboard (${PRIME_LEADERBOARD}), not re-granted since both now revert. These 36 calls run as one AuxiliaryCommandsAggregator batch.
 
 The backend services switch to the new keys when this VIP executes. On Ethereum, Arbitrum One and Base the old Emergency Brake keeper stays trusted until each chain's timelock delay passes.
 
@@ -397,7 +397,7 @@ The Normal Timelocks already hold every function this VIP calls, on every chain.
       // ────────────────────────────────────────────────────────────────
       { target: SWAP_HELPER, signature: "setBackendSigner(address)", params: [NEW_SWAP_SIGNER] },
 
-      // The 34 ACM calls below would push propose() past BNB Chain's block gas limit, so they run as one aggregator
+      // The 36 ACM calls below would push propose() past BNB Chain's block gas limit, so they run as one aggregator
       // batch. Calls on the ACM itself need no grant to the aggregator.
       batch(
         [
