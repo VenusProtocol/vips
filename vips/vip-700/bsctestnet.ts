@@ -77,7 +77,7 @@ export const SMART_DCA_PERMISSIONS = [
   "forceBuy(uint32,uint8)",
 ];
 
-export const vip684 = () => {
+export const vip700Testnet = () => {
   const meta = {
     version: "v2",
     title: "VIP-684 [BNB Chain Testnet] Configure Smart DCA",
@@ -191,4 +191,4 @@ Takes ownership of Smart DCA on BNB Chain Testnet, grants its ACM permissions an
   );
 };
 
-export default vip684;
+export default vip700Testnet;

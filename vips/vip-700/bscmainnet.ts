@@ -96,10 +96,10 @@ export const PERMISSIONS: { account: string; signatures: string[] }[] = [
   { account: OPERATOR, signatures: OPERATOR_PERMISSIONS },
 ];
 
-export const vip687 = () => {
+export const vip700 = () => {
   const meta = {
     version: "v2",
-    title: "VIP-687 [BNB Chain] Activate Smart DCA",
+    title: "VIP-700 [BNB Chain] Activate Smart DCA",
     description: `#### Summary
 
 If passed, this VIP switches on Smart DCA on BNB Chain. A user deposits USDT, USDC or U once and Smart DCA buys BTCB, ETH or WBNB with it once a month, over 2 to 60 months. Until each buy the stable earns yield in its Liquidity Hub, and the asset bought earns yield in the Core pool until the user takes it out.
@@ -194,4 +194,4 @@ All plans of a pair buy together in one monthly round on the 15th at 00:00 UTC+8
   );
 };
 
-export default vip687;
+export default vip700;

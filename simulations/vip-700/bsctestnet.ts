@@ -7,7 +7,7 @@ import { NETWORK_ADDRESSES } from "src/networkAddresses";
 import { expectEvents, setMaxStalePeriodInChainlinkOracle } from "src/utils";
 import { forking, testVip } from "src/vip-framework";
 
-import vip684, {
+import vip700Testnet, {
   ACCESS_CONTROL_MANAGER,
   ALLOWED_ROUTERS,
   BTCB,
@@ -32,9 +32,9 @@ import vip684, {
   vU,
   vUSDC,
   vWBNB,
-} from "../../vips/vip-686/bsctestnet";
+} from "../../vips/vip-700/bsctestnet";
 import ACM_ABI from "./abi/AccessControlManager.json";
-import SMART_DCA_ABI from "./abi/SmartDCA.json";
+import SMART_DCA_ABI from "./abi/SmartDCAOld.json";
 
 // After SmartDCA, its library and lens were deployed at blocks 144600985 to 144601245
 const BLOCK_NUMBER = 144601300;
@@ -100,7 +100,7 @@ forking(BLOCK_NUMBER, async () => {
     });
   });
 
-  testVip("VIP-684 [BNB Chain Testnet] Configure Smart DCA", await vip684(), {
+  testVip("VIP-684 [BNB Chain Testnet] Configure Smart DCA", await vip700Testnet(), {
     callbackAfterExecution: async txResponse => {
       const permissions = SMART_DCA_PERMISSIONS.length * 2;
       await expectEvents(txResponse, [ACM_ABI], ["PermissionGranted"], [permissions]);
