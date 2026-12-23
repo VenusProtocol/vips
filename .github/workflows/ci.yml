@@ -24,7 +24,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           cache: "yarn"
-          node-version: "lts/*"
+          node-version: 24
 
       - name: "Install the dependencies"
         run: "yarn install --immutable"
