@@ -7,12 +7,14 @@ const { ACCESS_CONTROL_MANAGER, NORMAL_TIMELOCK, GUARDIAN } = NETWORK_ADDRESSES.
 
 export { ACCESS_CONTROL_MANAGER, NORMAL_TIMELOCK, GUARDIAN };
 
-// TBD: values not known until SmartDCA is deployed on mainnet and the launch inputs are decided
-export const SMART_DCA = "TBD"; // SmartDCA proxy, from venus-periphery deploy/031-deploy-smart-dca.ts
-export const SMART_DCA_LENS = "TBD"; // SmartDCALens, same deploy
-export const OPERATOR = "TBD"; // drop the Operator grants if SmartDCA gets no Operator
-export const KEEPERS = ["TBD", "TBD"]; // main and backup keeper wallets
-export const ROUTERS = ["TBD"]; // every router the mainnet /find-swap API returns for SmartDCA pairs
+// SmartDCA proxy and its Lens, from venus-periphery deploy/031-deploy-smart-dca.ts
+export const SMART_DCA = "0x70693408E501ad31D5F6015039404434e293C240";
+export const SMART_DCA_LENS = "0xd713F0148936c7Aeb63F382126e564B8189C2cE5";
+
+// TBD: fill these before proposing. While a list is empty, the VIP skips its grants or calls
+export const OPERATORS: string[] = []; // at most one, stays empty if SmartDCA gets no Operator
+export const KEEPERS: string[] = []; // main and backup keeper wallets
+export const ROUTERS: string[] = []; // every router the mainnet /find-swap API returns for SmartDCA pairs
 
 // Tokens, all 18 decimals on BNB Chain
 export const USDT = "0x55d398326f99059fF775485246999027B3197955";
@@ -93,7 +95,7 @@ const TIMELOCK_ONLY_PERMISSIONS = [
 export const PERMISSIONS: { account: string; signatures: string[] }[] = [
   { account: NORMAL_TIMELOCK, signatures: [...SHARED_PERMISSIONS, ...TIMELOCK_ONLY_PERMISSIONS] },
   { account: GUARDIAN, signatures: [...SHARED_PERMISSIONS, ...GUARDIAN_ONLY_PERMISSIONS] },
-  { account: OPERATOR, signatures: OPERATOR_PERMISSIONS },
+  ...OPERATORS.map(account => ({ account, signatures: OPERATOR_PERMISSIONS })),
 ];
 
 export const vip700 = () => {

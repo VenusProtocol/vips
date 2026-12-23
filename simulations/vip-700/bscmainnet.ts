@@ -29,8 +29,8 @@ import vip700, {
 import ACM_ABI from "./abi/AccessControlManager.json";
 import SMART_DCA_ABI from "./abi/SmartDCA.json";
 
-// TBD: a block after the mainnet SmartDCA deploy
-const BLOCK_NUMBER = Number("TBD");
+// A block after the mainnet SmartDCA deploy
+const BLOCK_NUMBER = 140978200;
 
 // Holds over 100M USDT on BNB Chain
 const USDT_HOLDER = "0xF977814e90dA44bFA03b6295A0616a897441aceC";
@@ -184,8 +184,10 @@ forking(BLOCK_NUMBER, async () => {
       expect((await smartDCA.plans(planId)).owner).to.equal(user.address);
 
       await asUser.cancelPlan(planId, false, user.address);
-      // A Hub round trip can keep 1 wei
-      expect(await token.balanceOf(user.address)).to.be.closeTo(balanceBefore, 1);
+      // A Hub round trip can keep 1 wei, and pays the yield of the block between the two calls
+      const balanceAfter = await token.balanceOf(user.address);
+      expect(balanceAfter).to.be.gte(balanceBefore.sub(1));
+      expect(balanceAfter).to.be.lte(balanceBefore.add(parseUnits("0.000001", 18)));
     });
 
     it("a deposit under 10 tokens per buy reverts", async () => {
