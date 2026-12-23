@@ -11,9 +11,9 @@ export { ACCESS_CONTROL_MANAGER, NORMAL_TIMELOCK, GUARDIAN };
 export const SMART_DCA = "0x70693408E501ad31D5F6015039404434e293C240";
 export const SMART_DCA_LENS = "0xd713F0148936c7Aeb63F382126e564B8189C2cE5";
 
-// TBD: fill these before proposing. While a list is empty, the VIP skips its grants or calls
-export const OPERATORS: string[] = []; // at most one, stays empty if SmartDCA gets no Operator
-export const KEEPERS: string[] = []; // main and backup keeper wallets
+export const OPERATORS: string[] = ["0x83f426233B358A36953F6951161E76FB7c866a7A"];
+export const KEEPERS: string[] = ["0xe9621B9837A0Ff1333db579d5385Fdde88385B07"];
+// TBD: fill before proposing. While empty, the VIP skips the router allowlist calls
 export const ROUTERS: string[] = []; // every router the mainnet /find-swap API returns for SmartDCA pairs
 
 // Tokens, all 18 decimals on BNB Chain
