@@ -136,7 +136,7 @@ All plans of a pair buy together in one monthly round on the 15th at 00:00 UTC+8
 
 - [SmartDCA source (venus-periphery#114)](https://github.com/VenusProtocol/venus-periphery/pull/114)
 - [VIP simulation](https://github.com/VenusProtocol/vips/pull/797)
-- [Audit (Certora)](https://github.com/VenusProtocol/venus-periphery/blob/develop/audits/SmartDCA_Certora_20261126.pdf)`,
+- [Audit (Sherlock)](https://sherlock-files.ams3.digitaloceanspaces.com/reports/2026.12.24%20-%20Final%20-%20Venus%20Protocol%20Collaborative%20Audit%20Report%201798099496.pdf)`,
     forDescription: "I agree that Venus Protocol should proceed with this proposal",
     againstDescription: "I do not think that Venus Protocol should proceed with this proposal",
     abstainDescription: "I am indifferent to whether Venus Protocol proceeds or not",
