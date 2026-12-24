@@ -111,7 +111,7 @@ All plans of a pair buy together in one monthly round on the 15th at 00:00 UTC+8
 1. Accept ownership of [Smart DCA](https://bscscan.com/address/${SMART_DCA}) by the Normal Timelock.
 2. Grant the Smart DCA admin functions:
    - Normal Timelock: every function except forceBuy (18).
-   - Guardian: pause and unpause, the pair, yield source, minimum, buy count, fee, slippage and oracle band settings, the keepers and allowed routers, sweepToken, and forceBuy (16).
+   - Guardian: pause and unpause, the pair, yield source, minimum, buy count, fee, slippage, oracle and forceBuy band settings, the keepers and allowed routers, sweepToken, and forceBuy (16).
    - Operator: forceBuy, setFeeRate and setMaxSlippage (3).
    - 1-Sign-Pauser: pause and setPairPaused (2).
 3. Set the minimum amount per buy for USDT, USDC and U to 10 tokens.
