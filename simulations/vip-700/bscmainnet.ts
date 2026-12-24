@@ -1,8 +1,9 @@
-import { SnapshotRestorer, takeSnapshot } from "@nomicfoundation/hardhat-network-helpers";
+import { SnapshotRestorer, takeSnapshot, time } from "@nomicfoundation/hardhat-network-helpers";
 import { expect } from "chai";
 import { Contract } from "ethers";
 import { parseEther, parseUnits } from "ethers/lib/utils";
 import { ethers } from "hardhat";
+import { NETWORK_ADDRESSES } from "src/networkAddresses";
 import { expectEvents, initMainnetUser } from "src/utils";
 import { forking, testVip } from "src/vip-framework";
 import { bypassStalePrices } from "src/vip-framework/oracleStaleness";
@@ -14,6 +15,7 @@ import vip700, {
   BTCB,
   ETH,
   FEE_RATE_BPS,
+  GUARDIAN,
   KEEPERS,
   MAX_ORACLE_DEVIATION_BPS,
   MIN_AMOUNT_PER_BUY,
@@ -32,7 +34,7 @@ import SMART_DCA_ABI from "./abi/SmartDCA.json";
 // A block after the mainnet SmartDCA deploy
 const BLOCK_NUMBER = 140978200;
 
-// Holds over 100M USDT on BNB Chain
+// Holds over 100M USDT on BNB Chain, and enough BTCB and ETH for the forceBuy tests
 const USDT_HOLDER = "0xF977814e90dA44bFA03b6295A0616a897441aceC";
 
 const STABLE_SIDE = 0;
@@ -41,7 +43,10 @@ const ASSET_SIDE = 1;
 const TOKEN_ABI = [
   "function approve(address, uint256) returns (bool)",
   "function balanceOf(address) view returns (uint256)",
+  "function transfer(address, uint256) returns (bool)",
+  "function deposit() payable", // WBNB only
 ];
+const ORACLE_ABI = ["function getPrice(address) view returns (uint256)"];
 
 // Every ACM-checked SmartDCA function, from any account's list
 const ALL_SIGNATURES = [...new Set(PERMISSIONS.flatMap(({ signatures }) => signatures))];
@@ -189,6 +194,54 @@ forking(BLOCK_NUMBER, async () => {
       expect(balanceAfter).to.be.gte(balanceBefore.sub(1));
       expect(balanceAfter).to.be.lte(balanceBefore.add(parseUnits("0.000001", 18)));
     });
+
+    // forceBuy needs no swap route, so it proves a full buy into each Core market without the backend
+    for (const { pairId, asset, name } of [
+      { pairId: 1, asset: BTCB, name: "BTCB" },
+      { pairId: 2, asset: ETH, name: "ETH" },
+      { pairId: 3, asset: WBNB, name: "WBNB" },
+    ]) {
+      it(`the Guardian can fill a USDT/${name} buy and the user can withdraw the ${name}`, async () => {
+        const user = await initMainnetUser(USDT_HOLDER, parseEther("1"));
+        const guardian = await initMainnetUser(GUARDIAN, parseEther("10"));
+        const amount = parseUnits("200", 18);
+        await new Contract(USDT, TOKEN_ABI, user).approve(SMART_DCA, amount);
+        await smartDCA.connect(user).createPlan(pairId, amount, 2, user.address);
+        const planId = await smartDCA.lastPlanId();
+        const round = (await smartDCA.plans(planId)).scheduleFirstRound;
+
+        await time.increaseTo((await smartDCA.roundStart(round)).add(await smartDCA.FALLBACK_DELAY()));
+
+        // 0 starts the round and fills nothing
+        const asGuardian = smartDCA.connect(guardian);
+        await asGuardian.forceBuy(pairId, 0, 0);
+        const { stableToSwap } = await smartDCA.rounds(pairId, round);
+        expect(stableToSwap).to.be.gte(amount.div(2).sub(1));
+
+        // The Guardian pays the oracle value of the round's USDT, rounded up
+        const oracle = new Contract(NETWORK_ADDRESSES.bscmainnet.RESILIENT_ORACLE, ORACLE_ABI, ethers.provider);
+        const assetIn = stableToSwap
+          .mul(await oracle.getPrice(USDT))
+          .div(await oracle.getPrice(asset))
+          .add(1);
+        const token = new Contract(asset, TOKEN_ABI, guardian);
+        if (asset === WBNB) await token.deposit({ value: assetIn });
+        else await token.connect(user).transfer(GUARDIAN, assetIn);
+        await token.approve(SMART_DCA, assetIn);
+        await asGuardian.forceBuy(pairId, stableToSwap, assetIn);
+
+        expect((await smartDCA.pairs(pairId)).lastSettledRound).to.equal(round);
+        expect((await smartDCA.rounds(pairId, round)).assetBought).to.equal(assetIn);
+        // The bought asset is now supplied to its Core market
+        expect((await smartDCA.yieldSources(pairId, ASSET_SIDE)).sharesHeld).to.be.gt(0);
+
+        const balanceBefore = await token.balanceOf(user.address);
+        await smartDCA.connect(user).withdrawBought(planId, ethers.constants.MaxUint256, false, user.address);
+        const received = (await token.balanceOf(user.address)).sub(balanceBefore);
+        // vTokens have 8 decimals, so the round trip can lose a small rounding
+        expect(received).to.be.closeTo(assetIn, assetIn.div(10_000));
+      });
+    }
 
     it("a deposit under 10 tokens per buy reverts", async () => {
       const user = await initMainnetUser(USDT_HOLDER, parseEther("1"));
