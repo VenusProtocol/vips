@@ -11,17 +11,13 @@ import { bypassStalePrices } from "src/vip-framework/oracleStaleness";
 import { SWAP_HELPER } from "../../vips/vip-576/bscmainnet";
 import vip687, {
   ACCESS_CONTROL_MANAGER,
-  ALLOWED_ROUTERS,
   BTCB,
   ETH,
   FEE_RATE_BPS,
-  GUARDIAN,
   KEEPERS,
   MAX_ORACLE_DEVIATION_BPS,
   MIN_AMOUNT_PER_BUY,
-  NORMAL_TIMELOCK,
   PAIRS,
-  PERMISSIONS,
   SMART_DCA,
   U,
   USDC,
@@ -47,6 +43,10 @@ const TOKEN_ABI = [
   "function transfer(address, uint256) returns (bool)",
   "function deposit() payable", // WBNB only
 ];
+const VTOKEN_ABI = [
+  "function balanceOf(address) view returns (uint256)",
+  "function exchangeRateStored() view returns (uint256)",
+];
 const SWAP_HELPER_ABI = [
   "function multicall(bytes[] calls, uint256 deadline, bytes32 salt, bytes signature)",
   "function owner() view returns (address)",
@@ -54,9 +54,37 @@ const SWAP_HELPER_ABI = [
 ];
 const ORACLE_ABI = ["function getPrice(address) view returns (uint256)"];
 
-// Every ACM-checked SmartDCA function, from any account's list
-const ALL_SIGNATURES = [...new Set(PERMISSIONS.flatMap(({ signatures }) => signatures))];
-const GRANT_COUNT = PERMISSIONS.reduce((n, { signatures }) => n + signatures.length, 0);
+// Written out here instead of imported from the VIP, so a wrong list in the VIP fails the tests
+const PCS_AGGREGATOR = "0x2f68417A18dA681589F4eA64B9Cc9839209acfF7";
+const NORMAL_TIMELOCK = "0x939bD8d64c0A9583A7Dcea9933f7b21697ab6396";
+const GUARDIAN = "0x1C2CAc6ec528c20800B2fe734820D87b581eAA6B";
+const OPERATOR = "0x83f426233B358A36953F6951161E76FB7c866a7A";
+const ONE_SIGN_PAUSER = "0xCCa5a587eBDBe80f23c8610F2e53B03158e62948";
+
+// Every ACM-checked SmartDCA function, and the accounts that hold it after the VIP
+const EXPECTED_HOLDERS: Record<string, string[]> = {
+  "addPair(address,address,uint8,address,uint8,address)": [NORMAL_TIMELOCK, GUARDIAN],
+  "setYieldSource(uint32,uint8,uint8,address)": [NORMAL_TIMELOCK, GUARDIAN],
+  "setPairEnabled(uint32,bool)": [NORMAL_TIMELOCK, GUARDIAN],
+  "setPairPaused(uint32,bool)": [NORMAL_TIMELOCK, GUARDIAN, ONE_SIGN_PAUSER],
+  "setMinAmountPerBuy(address,uint256)": [NORMAL_TIMELOCK, GUARDIAN],
+  "setBuyBounds(uint8,uint8)": [NORMAL_TIMELOCK, GUARDIAN],
+  "setMaxSlippage(uint16)": [NORMAL_TIMELOCK, GUARDIAN, OPERATOR],
+  "setMaxOracleDeviation(uint16)": [NORMAL_TIMELOCK, GUARDIAN],
+  "setForceBuyMaxDeviation(uint16)": [NORMAL_TIMELOCK, GUARDIAN],
+  "setFeeRate(uint16)": [NORMAL_TIMELOCK, GUARDIAN, OPERATOR],
+  "setKeeper(address,bool)": [NORMAL_TIMELOCK, GUARDIAN],
+  "setAllowedRouter(address,bool)": [NORMAL_TIMELOCK, GUARDIAN],
+  "sweepToken(address,address)": [NORMAL_TIMELOCK, GUARDIAN],
+  "pause()": [NORMAL_TIMELOCK, GUARDIAN, ONE_SIGN_PAUSER],
+  "unpause()": [NORMAL_TIMELOCK, GUARDIAN],
+  "setSwapHelper(address)": [NORMAL_TIMELOCK],
+  "setMaxFeeRate(uint16)": [NORMAL_TIMELOCK],
+  "setReserve(address)": [NORMAL_TIMELOCK],
+  "forceBuy(uint32,uint256,uint256)": [GUARDIAN, OPERATOR],
+};
+const ACCOUNTS = [NORMAL_TIMELOCK, GUARDIAN, OPERATOR, ONE_SIGN_PAUSER];
+const GRANT_COUNT = 39;
 
 // `isAllowedToCall` keys the role on msg.sender, so it is asked from SmartDCA's own address
 const isAllowed = async (account: string, signature: string): Promise<boolean> => {
@@ -113,8 +141,8 @@ forking(BLOCK_NUMBER, async () => {
     });
 
     it("nobody holds a SmartDCA permission yet", async () => {
-      for (const { account } of PERMISSIONS) {
-        for (const sig of ALL_SIGNATURES) {
+      for (const sig of Object.keys(EXPECTED_HOLDERS)) {
+        for (const account of ACCOUNTS) {
           expect(await isAllowed(account, sig), `${account} ${sig}`).to.equal(false);
         }
       }
@@ -138,7 +166,7 @@ forking(BLOCK_NUMBER, async () => {
           "KeeperUpdated",
           "RouterAllowlisted",
         ],
-        [1, MIN_AMOUNT_PER_BUY.length, 1, 1, PAIRS.length, PAIRS.length * 2, KEEPERS.length, ALLOWED_ROUTERS.length],
+        [1, MIN_AMOUNT_PER_BUY.length, 1, 1, PAIRS.length, PAIRS.length * 2, KEEPERS.length, 1],
       );
     },
   });
@@ -150,9 +178,9 @@ forking(BLOCK_NUMBER, async () => {
     });
 
     it("each account holds exactly its SmartDCA permissions", async () => {
-      for (const { account, signatures } of PERMISSIONS) {
-        for (const sig of ALL_SIGNATURES) {
-          expect(await isAllowed(account, sig), `${account} ${sig}`).to.equal(signatures.includes(sig));
+      for (const [sig, holders] of Object.entries(EXPECTED_HOLDERS)) {
+        for (const account of ACCOUNTS) {
+          expect(await isAllowed(account, sig), `${account} ${sig}`).to.equal(holders.includes(account));
         }
       }
     });
@@ -188,12 +216,13 @@ forking(BLOCK_NUMBER, async () => {
       }
     });
 
-    it("adds the keepers and the swap allowlist", async () => {
+    it("adds the keepers, and allows only the PCS Aggregator in keeper swaps", async () => {
       for (const keeper of KEEPERS) {
         expect(await smartDCA.isKeeper(keeper), keeper).to.equal(true);
       }
-      for (const router of ALLOWED_ROUTERS) {
-        expect(await smartDCA.allowedRouters(router), router).to.equal(true);
+      expect(await smartDCA.allowedRouters(PCS_AGGREGATOR)).to.equal(true);
+      for (const token of [USDT, USDC, U, BTCB, ETH, WBNB]) {
+        expect(await smartDCA.allowedRouters(token), token).to.equal(false);
       }
     });
   });
@@ -276,12 +305,12 @@ forking(BLOCK_NUMBER, async () => {
 
     // Real /find-swap quotes for 100 USDT, built for SmartDCA with a deadline after the first round
     for (const { pairId, asset, name, quotedOut, swapData } of SWAP_QUOTES) {
-      it(`the keeper can swap USDT to ${name} through the aggregator`, async () => {
+      it(`the keeper can swap a full USDT/${name} round, settle it and supply the ${name} to Core`, async () => {
         const user = await initMainnetUser(USDT_HOLDER, parseEther("1"));
         const keeper = await initMainnetUser(KEEPERS[0], parseEther("1"));
-        const stableIn = parseUnits("100", 18);
-        // Slightly over 100 USDT per buy, so Hub rounding cannot leave the round below the quoted amount
-        const amount = parseUnits("202", 18);
+        const quotedIn = parseUnits("100", 18);
+        // Slightly under 100 USDT per buy, so the Hub yield cannot take the round above the quoted amount
+        const amount = parseUnits("199", 18);
         await new Contract(USDT, TOKEN_ABI, user).approve(SMART_DCA, amount);
         await smartDCA.connect(user).createPlan(pairId, amount, 2, user.address);
         const round = (await smartDCA.plans(await smartDCA.lastPlanId())).scheduleFirstRound;
@@ -290,16 +319,32 @@ forking(BLOCK_NUMBER, async () => {
         const asKeeper = smartDCA.connect(keeper);
         await asKeeper.startRound(pairId);
         const { stableToSwap } = await smartDCA.rounds(pairId, round);
+        expect(stableToSwap).to.be.within(quotedIn.mul(99).div(100), quotedIn);
+
+        // The quote always sells 100 USDT, so SwapHelper gets the part the round is short of
+        await new Contract(USDT, TOKEN_ABI, user).transfer(SWAP_HELPER, quotedIn.sub(stableToSwap));
 
         const token = new Contract(asset, TOKEN_ABI, ethers.provider);
         const balanceBefore = await token.balanceOf(SMART_DCA);
-        await asKeeper.swapRoundPart(pairId, stableIn, quotedOut, await signForFork(swapData));
+        await asKeeper.swapRoundPart(pairId, stableToSwap, quotedOut, await signForFork(swapData));
 
-        const after = await smartDCA.rounds(pairId, round);
-        expect(after.stableToSwap).to.equal(stableToSwap.sub(stableIn));
-        expect(after.assetBought).to.equal((await token.balanceOf(SMART_DCA)).sub(balanceBefore));
+        const { stableToSwap: stableLeft, assetBought } = await smartDCA.rounds(pairId, round);
+        expect(stableLeft).to.equal(0);
+        expect(assetBought).to.equal((await token.balanceOf(SMART_DCA)).sub(balanceBefore));
         // The keeper's 0.1% slippage limit
-        expect(after.assetBought).to.be.gte(ethers.BigNumber.from(quotedOut).mul(9_990).div(10_000));
+        expect(assetBought).to.be.gte(ethers.BigNumber.from(quotedOut).mul(9_990).div(10_000));
+
+        const vToken = new Contract(PAIRS[pairId - 1][5], VTOKEN_ABI, ethers.provider);
+        expect(await vToken.balanceOf(SMART_DCA)).to.equal(0);
+        await asKeeper.settleRound(pairId);
+
+        expect((await smartDCA.pairs(pairId)).lastSettledRound).to.equal(round);
+        expect(await token.balanceOf(SMART_DCA)).to.equal(balanceBefore);
+        const shares = await vToken.balanceOf(SMART_DCA);
+        expect((await smartDCA.yieldSources(pairId, ASSET_SIDE)).sharesHeld).to.equal(shares);
+        // vTokens have 8 decimals, so the supply can lose a small rounding
+        const supplied = shares.mul(await vToken.exchangeRateStored()).div(parseUnits("1", 18));
+        expect(supplied).to.be.closeTo(assetBought, assetBought.div(10_000));
       });
     }
 

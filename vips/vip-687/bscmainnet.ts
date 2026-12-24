@@ -15,8 +15,8 @@ export const OPERATORS: string[] = ["0x83f426233B358A36953F6951161E76FB7c866a7A"
 // Venus team Safe where 1 signature is enough, so a pause does not wait for more signers
 export const PAUSER = "0xCCa5a587eBDBe80f23c8610F2e53B03158e62948";
 export const KEEPERS: string[] = ["0xe9621B9837A0Ff1333db579d5385Fdde88385B07"];
-// Aggregator proxy that the mainnet /find-swap API routes every SmartDCA pair through
-export const ROUTERS: string[] = ["0x2f68417A18dA681589F4eA64B9Cc9839209acfF7"];
+// PCS Aggregator, the only address a keeper swap may call or approve. The mainnet /find-swap API routes every pair through it
+export const ALLOWED_ROUTERS: string[] = ["0x2f68417A18dA681589F4eA64B9Cc9839209acfF7"];
 
 // Tokens, all 18 decimals on BNB Chain
 export const USDT = "0x55d398326f99059fF775485246999027B3197955";
@@ -50,9 +50,6 @@ export const PAIRS: [string, string, number, string, number, string][] = [
   [U, ETH, HUB, HUB_U, CORE, vETH],
   [U, WBNB, HUB, HUB_U, CORE, vWBNB],
 ];
-
-// /find-swap routes can call a token directly, so the six pair tokens are allowlisted with the routers
-export const ALLOWED_ROUTERS = [...ROUTERS, USDT, USDC, U, BTCB, ETH, WBNB];
 
 // 10 tokens per buy, the v1 launch value from the PRD; must be above 0 or addPair reverts
 export const MIN_AMOUNT_PER_BUY = [USDT, USDC, U].map(stable => ({ stable, amount: parseUnits("10", 18) }));
@@ -122,7 +119,7 @@ All plans of a pair buy together in one monthly round on the 15th at 00:00 UTC+8
 5. Set the oracle band on keeper swaps to 1%.
 6. Add the 9 pairs (USDT, USDC and U, each buying BTCB, ETH and WBNB). Each stable waits in its Liquidity Hub (vhUSDT, vhUSDC, vhU) and each bought asset in its Core pool market (vBTC, vETH, vWBNB).
 7. Add the keepers that run the monthly rounds.
-8. Allow the [swap aggregator](https://bscscan.com/address/${ROUTERS[0]}) and the 6 pair tokens in keeper swaps.
+8. Allow the [PCS Aggregator](https://bscscan.com/address/${ALLOWED_ROUTERS[0]}) in keeper swaps.
 
 #### Notes
 
