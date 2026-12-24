@@ -58,7 +58,7 @@ export const PAIRS: [string, string, number, string, number, string][] = [
   [U, WBNB, CORE, vU, CORE, vWBNB],
 ];
 
-export const vip700TestnetAddendum = () => {
+export const vip687TestnetAddendum = () => {
   const meta = {
     version: "v2",
     title: "VIP-684 Addendum [BNB Chain Testnet] Configure the redeployed Smart DCA",
@@ -136,4 +136,4 @@ Smart DCA was redeployed on BNB Chain Testnet. This proposal applies the VIP-684
   );
 };
 
-export default vip700TestnetAddendum;
+export default vip687TestnetAddendum;

@@ -3,34 +3,52 @@ import { expect } from "chai";
 import { Contract } from "ethers";
 import { parseUnits } from "ethers/lib/utils";
 import { ethers } from "hardhat";
-import { expectEvents } from "src/utils";
+import { NETWORK_ADDRESSES } from "src/networkAddresses";
+import { expectEvents, setMaxStalePeriodInChainlinkOracle } from "src/utils";
 import { forking, testVip } from "src/vip-framework";
-import { bypassStalePrices } from "src/vip-framework/oracleStaleness";
 
-import {
+import vip687Testnet, {
   ACCESS_CONTROL_MANAGER,
   ALLOWED_ROUTERS,
   BTCB,
+  CORE,
   FEE_RATE_BPS,
   GUARDIAN,
+  HUB,
+  HUB_USDT,
   MAX_ORACLE_DEVIATION_BPS,
   MIN_AMOUNT_PER_BUY,
   NORMAL_TIMELOCK,
+  PCS_V3_ROUTER,
+  SMART_DCA,
+  SMART_DCA_PERMISSIONS,
   U,
   USDC,
   USDT,
+  USDT_WBNB_PAIR_ID,
+  USDT_WBNB_PATH,
   WBNB,
-} from "../../vips/vip-700/bsctestnet";
-import vip700TestnetAddendum, { PAIRS, SMART_DCA, SMART_DCA_PERMISSIONS } from "../../vips/vip-700/bsctestnet-addendum";
+  vBTC,
+  vU,
+  vUSDC,
+  vWBNB,
+} from "../../vips/vip-687/bsctestnet";
 import ACM_ABI from "./abi/AccessControlManager.json";
-import SMART_DCA_ABI from "./abi/SmartDCA.json";
+import SMART_DCA_ABI from "./abi/SmartDCAOld.json";
 
-// After the redeployed SmartDCA's last setup transaction at block 147027966
-const BLOCK_NUMBER = 147030000;
+// After SmartDCA, its library and lens were deployed at blocks 144600985 to 144601245
+const BLOCK_NUMBER = 144601300;
 
 const DEPLOYER = "0x33C6476F88eeA28D7E7900F759B4597704Ef95B7";
-const SWAP_HELPER = "0xf7Cfd0eDfAC7AA473813559b372297332EdEbB8B";
-const FORCE_BUY_MAX_DEVIATION_BPS = 10;
+
+const PAIRS = [
+  { stable: USDT, asset: BTCB, stableKind: HUB, stableSource: HUB_USDT, assetSource: vBTC },
+  { stable: USDT, asset: WBNB, stableKind: HUB, stableSource: HUB_USDT, assetSource: vWBNB },
+  { stable: USDC, asset: BTCB, stableKind: CORE, stableSource: vUSDC, assetSource: vBTC },
+  { stable: USDC, asset: WBNB, stableKind: CORE, stableSource: vUSDC, assetSource: vWBNB },
+  { stable: U, asset: BTCB, stableKind: CORE, stableSource: vU, assetSource: vBTC },
+  { stable: U, asset: WBNB, stableKind: CORE, stableSource: vU, assetSource: vWBNB },
+];
 
 const STABLE_SIDE = 0;
 const ASSET_SIDE = 1;
@@ -56,9 +74,14 @@ const grants = async () =>
 forking(BLOCK_NUMBER, async () => {
   const smartDCA = new Contract(SMART_DCA, SMART_DCA_ABI, ethers.provider);
 
-  // addPair reads both prices of each pair, after the governance warp
+  // addPair reads both prices; the testnet WBNB feed goes stale while the proposal is voted and queued
   before(async () => {
-    await bypassStalePrices([USDT, USDC, U, BTCB, WBNB]);
+    await setMaxStalePeriodInChainlinkOracle(
+      NETWORK_ADDRESSES.bsctestnet.CHAINLINK_ORACLE,
+      WBNB,
+      ethers.constants.AddressZero,
+      NORMAL_TIMELOCK,
+    );
   });
 
   describe("Pre-VIP behavior", () => {
@@ -67,12 +90,9 @@ forking(BLOCK_NUMBER, async () => {
       expect(await smartDCA.pendingOwner()).to.equal(NORMAL_TIMELOCK);
     });
 
-    it("has no pairs, the deployed bands and swap helper", async () => {
+    it("has no pairs and the 1% oracle band from initialize", async () => {
       expect(await smartDCA.pairCount()).to.equal(0);
-      expect(await smartDCA.maxOracleDeviationBps()).to.equal(MAX_ORACLE_DEVIATION_BPS);
-      expect(await smartDCA.forceBuyMaxDeviationBps()).to.equal(FORCE_BUY_MAX_DEVIATION_BPS);
-      expect(await smartDCA.swapHelper()).to.equal(SWAP_HELPER);
-      expect(await smartDCA.accessControlManager()).to.equal(ACCESS_CONTROL_MANAGER);
+      expect(await smartDCA.maxOracleDeviationBps()).to.equal(100);
     });
 
     it("nobody holds a SmartDCA permission yet", async () => {
@@ -80,9 +100,10 @@ forking(BLOCK_NUMBER, async () => {
     });
   });
 
-  testVip("VIP-684 Addendum [BNB Chain Testnet] Configure the redeployed Smart DCA", await vip700TestnetAddendum(), {
+  testVip("VIP-684 [BNB Chain Testnet] Configure Smart DCA", await vip687Testnet(), {
     callbackAfterExecution: async txResponse => {
-      await expectEvents(txResponse, [ACM_ABI], ["PermissionGranted"], [SMART_DCA_PERMISSIONS.length * 2]);
+      const permissions = SMART_DCA_PERMISSIONS.length * 2;
+      await expectEvents(txResponse, [ACM_ABI], ["PermissionGranted"], [permissions]);
       await expectEvents(
         txResponse,
         [SMART_DCA_ABI],
@@ -93,10 +114,11 @@ forking(BLOCK_NUMBER, async () => {
           "MaxOracleDeviationUpdated",
           "PairAdded",
           "YieldSourceUpdated",
+          "FallbackRouteUpdated",
           "KeeperUpdated",
           "RouterAllowlisted",
         ],
-        [1, MIN_AMOUNT_PER_BUY.length, 1, 1, PAIRS.length, PAIRS.length * 2, 1, ALLOWED_ROUTERS.length],
+        [1, MIN_AMOUNT_PER_BUY.length, 1, 1, PAIRS.length, PAIRS.length * 2, 1, 1, ALLOWED_ROUTERS.length],
       );
     },
   });
@@ -111,36 +133,42 @@ forking(BLOCK_NUMBER, async () => {
       expect(await grants()).to.deep.equal(Array(SMART_DCA_PERMISSIONS.length * 2).fill(true));
     });
 
-    it("sets the minimums, the fee and the oracle band, and keeps the forceBuy band", async () => {
+    it("sets the minimums, the fee and the oracle band", async () => {
       for (const { stable, amount } of MIN_AMOUNT_PER_BUY) {
         expect(await smartDCA.minAmountPerBuy(stable), stable).to.equal(amount);
       }
       expect(await smartDCA.feeRateBps()).to.equal(FEE_RATE_BPS);
       expect(await smartDCA.maxOracleDeviationBps()).to.equal(MAX_ORACLE_DEVIATION_BPS);
-      expect(await smartDCA.forceBuyMaxDeviationBps()).to.equal(FORCE_BUY_MAX_DEVIATION_BPS);
     });
 
-    it("adds the 6 pairs in order, enabled and not paused, with their yield sources", async () => {
+    it("adds the 6 pairs in order, enabled, with their yield sources", async () => {
       expect(await smartDCA.pairCount()).to.equal(PAIRS.length);
-      for (const [i, [stable, asset, stableKind, stableSource, assetKind, assetSource]] of PAIRS.entries()) {
+      for (const [i, pair] of PAIRS.entries()) {
         const id = i + 1;
         const stored = await smartDCA.pairs(id);
-        expect([stored.stable, stored.asset, stored.enabled, stored.paused], `pair ${id}`).to.deep.equal([
-          stable,
-          asset,
+        expect([stored.stable, stored.asset, stored.enabled], `pair ${id}`).to.deep.equal([
+          pair.stable,
+          pair.asset,
           true,
-          false,
         ]);
-        expect(await smartDCA.pairIdByTokens(stable, asset)).to.equal(id);
+        expect(await smartDCA.pairIdByTokens(pair.stable, pair.asset)).to.equal(id);
 
-        const stableSide = await smartDCA.yieldSources(id, STABLE_SIDE);
-        expect([stableSide.kind, stableSide.sourceAddress], `pair ${id} stable`).to.deep.equal([
-          stableKind,
-          stableSource,
+        const stableSource = await smartDCA.yieldSources(id, STABLE_SIDE);
+        expect([stableSource.kind, stableSource.sourceAddress], `pair ${id} stable`).to.deep.equal([
+          pair.stableKind,
+          pair.stableSource,
         ]);
-        const assetSide = await smartDCA.yieldSources(id, ASSET_SIDE);
-        expect([assetSide.kind, assetSide.sourceAddress], `pair ${id} asset`).to.deep.equal([assetKind, assetSource]);
+        const assetSource = await smartDCA.yieldSources(id, ASSET_SIDE);
+        expect([assetSource.kind, assetSource.sourceAddress], `pair ${id} asset`).to.deep.equal([
+          CORE,
+          pair.assetSource,
+        ]);
       }
+    });
+
+    it("sets the USDT/WBNB forceBuy route", async () => {
+      const route = await smartDCA.fallbackRoutes(USDT_WBNB_PAIR_ID);
+      expect([route.router, route.path]).to.deep.equal([PCS_V3_ROUTER, USDT_WBNB_PATH]);
     });
 
     it("adds the Guardian as keeper and the swap allowlist", async () => {
