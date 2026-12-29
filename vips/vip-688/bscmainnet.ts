@@ -26,8 +26,8 @@ export const XVS_FUND_AMOUNT = BigNumber.from("2237686621905461035175");
 // +5,220.04 XVS, so 50,668.74 XVS owed at execution.
 // Minus the treasury residual above, rounded up: 48,432 XVS.
 // Sized for execution no later than 2027-01-05 16:00 UTC. An earlier execution lowers the speed earlier, so
-// less is owed and the difference stays in the Store for Q1 (~226 XVS per day early). Rechecked on 2026-12-28:
-// the Store was still empty and the speed unchanged at block 141,951,500, so the linear estimate holds.
+// less is owed and the difference stays in the Store for Q1 (~226 XVS per day early). Rechecked on 2026-12-29:
+// the Store was still empty and the speed unchanged at block 142,118,763, so the linear estimate holds.
 export const XVS_SHORTFALL_GRANT = parseUnits("48432", 18);
 
 // Q1 2027 Base Reward allocation: 308.7 XVS/day × 90 days (6 Jan – 5 Apr 2027).
