@@ -129,7 +129,7 @@ export const vip688 = () => {
 If passed, this proposal will, on BNB Chain:
 
 - **XVS Vault**: pay XVS Vault stakers the rewards that have already accrued but that the XVS Store can no longer pay, fund the Q1 2027 Base Reward allocation, and lower the XVS Vault reward speed to the base allocation of 308.7 XVS/day.
-- **Treasury withdrawal**: transfer 1,000,000 in stablecoins and $400,000 in XVS from the Venus Treasury to the Finance Team Recipient wallet [PURPOSE: TBD].
+- **Treasury withdrawal**: transfer 1,000,000 in stablecoins and $400,000 in XVS from the Venus Treasury to the Finance Team Recipient wallet, to cover operating costs.
 
 #### XVS Vault: Q4 2026 shortfall and Q1 2027 rewards
 
@@ -162,7 +162,7 @@ Once the XVS Store is funded, a staker's recorded debt is paid in full with thei
 
 #### Treasury withdrawal: 1,000,000 in stablecoins and $400,000 in XVS
 
-This proposal transfers **1,000,000 in stablecoins and $400,000 in XVS** from the [Venus Treasury](https://bscscan.com/address/0xF322942f644A996A617BD29c16bd7d231d9F35E9) to the Finance Team Recipient wallet ([0x5e7BB1F600e42bc227755527895a282f782555ec](https://bscscan.com/address/0x5e7BB1F600e42bc227755527895a282f782555ec)) [PURPOSE: TBD]. The same wallet received the Treasury withdrawals in [VIP-594](https://app.venus.io/#/governance/proposal/594?chainId=56) and [VIP-648](https://app.venus.io/#/governance/proposal/648?chainId=56).
+This proposal transfers **1,000,000 in stablecoins and $400,000 in XVS** from the [Venus Treasury](https://bscscan.com/address/0xF322942f644A996A617BD29c16bd7d231d9F35E9) to the Finance Team Recipient wallet ([0x5e7BB1F600e42bc227755527895a282f782555ec](https://bscscan.com/address/0x5e7BB1F600e42bc227755527895a282f782555ec)) to cover operating costs. The same wallet received the Treasury withdrawals in [VIP-594](https://app.venus.io/#/governance/proposal/594?chainId=56) and [VIP-648](https://app.venus.io/#/governance/proposal/648?chainId=56).
 
 The recipient receives, at BNB Chain block 142,118,763 balances and prices:
 
