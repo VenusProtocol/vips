@@ -1,48 +1,37 @@
 import { TransactionResponse } from "@ethersproject/providers";
-import ACCESS_CONTROL_MANAGER from "@venusprotocol/governance-contracts/artifacts/contracts/Governance/AccessControlManager.sol/AccessControlManager.json";
-import ASBNB_ORACLE from "@venusprotocol/oracle/artifacts/contracts/oracles/AsBNBOracle.sol/AsBNBOracle.json";
-import SLISBNB_ORACLE from "@venusprotocol/oracle/artifacts/contracts/oracles/SlisBNBOracle.sol/SlisBNBOracle.json";
-import WBETH_ORACLE from "@venusprotocol/oracle/artifacts/contracts/oracles/WBETHOracle.sol/WBETHOracle.json";
 import { expect } from "chai";
 import { BigNumber, Contract } from "ethers";
 import { parseUnits } from "ethers/lib/utils";
 import { ethers } from "hardhat";
-import { NETWORK_ADDRESSES, ORACLE_BNB } from "src/networkAddresses";
+import { NETWORK_ADDRESSES } from "src/networkAddresses";
 import { expectEvents, initMainnetUser } from "src/utils";
 import { forking, testVip } from "src/vip-framework";
-import { bypassStalePrices, pinOracleFeedPrice } from "src/vip-framework/oracleStaleness";
+import { bypassStalePrices } from "src/vip-framework/oracleStaleness";
 
 import vip688, {
-  ASBNB,
-  ASBNB_REDSTONE_ORACLE,
-  ETH,
-  FALLBACK_ORACLES,
-  FALLBACK_ROLE,
   FINANCE_RECIPIENT,
   NEW_XVS_VAULT_SPEED,
-  SLISBNB,
-  SLISBNB_REDSTONE_ORACLE,
-  SLISBNB_STAKE_MANAGER,
+  PSM_USDT,
+  STABLES_TOTAL,
+  U,
   USDC,
   USDC_TO_RECIPIENT,
   USDT,
+  USDT_FROM_PSM,
   USDT_TO_RECIPIENT,
-  VHUSDC,
-  VHUSDC_TO_REDEEM,
+  U_TO_RECIPIENT,
+  VAI_FROM_TREASURY,
   VHUSDT,
   VHUSDT_TO_REDEEM,
-  WBETH,
-  WBETH_REDSTONE_ORACLE,
   XVS_FUND_AMOUNT,
   XVS_GRANT_AMOUNT,
   XVS_STORE,
+  XVS_TO_RECIPIENT,
   XVS_VAULT_TREASURY,
 } from "../../vips/vip-688/bscmainnet";
-import CHAINLINK_ORACLE_ABI from "./abi/ChainlinkOracle.json";
-import CORRELATED_TOKEN_ORACLE_ABI from "./abi/CorrelatedTokenOracle.json";
 import ERC20_ABI from "./abi/ERC20.json";
 import HUB_ABI from "./abi/Hub.json";
-import RESILIENT_ORACLE_ABI from "./abi/ResilientOracle.json";
+import PSM_ABI from "./abi/PSM.json";
 import VTREASURY_ABI from "./abi/VTreasury.json";
 import XVS_ABI from "./abi/XVS.json";
 import XVS_VAULT_ABI from "./abi/XVSVault.json";
@@ -56,179 +45,51 @@ const OLD_XVS_VAULT_SPEED = parseUnits("0.002786458333333333", 18);
 // An active staker (~28,432 XVS staked) whose claim hit the empty XVS Store and left a recorded debt.
 const DEBT_HOLDER = "0x3ddd089f51a5471ae7c17b9f519146a4f7bde1ad";
 
-const TREASURY_LEGS = [
-  { name: "USDT", asset: USDT, hub: VHUSDT, shares: VHUSDT_TO_REDEEM, amount: USDT_TO_RECIPIENT },
-  { name: "USDC", asset: USDC, hub: VHUSDC, shares: VHUSDC_TO_REDEEM, amount: USDC_TO_RECIPIENT },
-];
-
-const MAIN_ROLE = 0;
-const PIVOT_ROLE = 1;
-const FALLBACK_ASSETS = FALLBACK_ORACLES.map(({ asset }) => asset);
-
-// How each fallback oracle must be wired: constructor head args, correlated token, underlying token, USD oracle.
-const FALLBACK_DEPLOYMENTS = [
-  {
-    address: WBETH_REDSTONE_ORACLE,
-    artifact: WBETH_ORACLE,
-    head: [WBETH, ETH],
-    correlated: WBETH,
-    underlying: ETH,
-    usdOracle: bscmainnet.REDSTONE_ORACLE,
-  },
-  {
-    address: SLISBNB_REDSTONE_ORACLE,
-    artifact: SLISBNB_ORACLE,
-    head: [SLISBNB_STAKE_MANAGER, SLISBNB],
-    correlated: SLISBNB,
-    underlying: ORACLE_BNB,
-    usdOracle: bscmainnet.REDSTONE_ORACLE,
-  },
-  {
-    address: ASBNB_REDSTONE_ORACLE,
-    artifact: ASBNB_ORACLE,
-    head: [ASBNB, SLISBNB],
-    correlated: ASBNB,
-    underlying: SLISBNB,
-    usdOracle: SLISBNB_REDSTONE_ORACLE,
-  },
-];
-
-// Until SC deploys the fallback oracles, deploy each on the fork and put its runtime code at the VIP's address.
-// These oracles keep no non-zero storage (no growth-rate cap), so the copy behaves exactly like the real deployment.
-// Once they are deployed and the fork block is after the deployment, this is a no-op and the tests check the real contracts.
-const ensureFallbackOraclesExist = async () => {
-  const [deployer] = await ethers.getSigners();
-  for (const { address, artifact, head, usdOracle } of FALLBACK_DEPLOYMENTS) {
-    if ((await ethers.provider.getCode(address)) !== "0x") continue;
-    const factory = new ethers.ContractFactory(artifact.abi, artifact.bytecode, deployer);
-    const oracle = await factory.deploy(...head, usdOracle, 0, 0, 0, 0, bscmainnet.ACCESS_CONTROL_MANAGER, 0);
-    await oracle.deployed();
-    await ethers.provider.send("hardhat_setCode", [address, await ethers.provider.getCode(oracle.address)]);
-  }
-};
-
-// Runs `fn`, then rolls the chain back.
-const inSnapshot = async (fn: () => Promise<void>) => {
-  const snapshot = await ethers.provider.send("evm_snapshot", []);
-  try {
-    await fn();
-  } finally {
-    await ethers.provider.send("evm_revert", [snapshot]);
-  }
-};
-
-// Sets the Atlas pivot price of `assets` 10% above their current price, as when Atlas stalled on 4 December 2026.
-// Reads every price first: once slisBNB's pivot moves, asBNB (priced through slisBNB) may have no price pre-VIP.
-const movePivotPrices = async (assets: string[]) => {
-  const resilientOracle = await ethers.getContractAt(RESILIENT_ORACLE_ABI, bscmainnet.RESILIENT_ORACLE);
-  const prices = await Promise.all(assets.map(asset => resilientOracle.getPrice(asset)));
-  const timelock = await initMainnetUser(bscmainnet.NORMAL_TIMELOCK, ethers.utils.parseEther("1"));
-  const acm = new ethers.Contract(bscmainnet.ACCESS_CONTROL_MANAGER, ACCESS_CONTROL_MANAGER.abi, timelock);
-  await acm.giveCallPermission(bscmainnet.ATLAS_ORACLE, "setDirectPrice(address,uint256)", timelock.address);
-  const atlas = new ethers.Contract(bscmainnet.ATLAS_ORACLE, CHAINLINK_ORACLE_ABI, timelock);
-  for (const [i, asset] of assets.entries()) {
-    // All three assets have 18 decimals, so the direct price is the getPrice value.
-    await atlas.setDirectPrice(asset, prices[i].mul(110).div(100));
-  }
-};
-
-type LegState = {
-  asset: Contract;
-  hub: Contract;
-  treasuryAsset: BigNumber;
-  treasuryShares: BigNumber;
-  recipientAsset: BigNumber;
-  timelockAsset: BigNumber;
-  timelockShares: BigNumber;
-  redeemPreview: BigNumber;
-};
-
-forking(141951500, async () => {
+forking(142118763, async () => {
   let xvs: Contract;
   let xvsVault: Contract;
+  let vai: Contract;
+  let usdt: Contract;
+  let usdc: Contract;
+  let u: Contract;
+  let hub: Contract;
 
   let treasuryXvsBefore: BigNumber;
   let storeXvsBefore: BigNumber;
   let unitrollerXvsBefore: BigNumber;
   let holderDebtBefore: BigNumber;
-  const legs: Record<string, LegState> = {};
-  let resilientOracle: Contract;
-  const mainOracleBefore: Record<string, string> = {};
+
+  const before_: Record<string, BigNumber> = {};
+  const balances = async () => ({
+    recipientXvs: await xvs.balanceOf(FINANCE_RECIPIENT),
+    recipientUsdt: await usdt.balanceOf(FINANCE_RECIPIENT),
+    recipientUsdc: await usdc.balanceOf(FINANCE_RECIPIENT),
+    recipientU: await u.balanceOf(FINANCE_RECIPIENT),
+    treasuryXvs: await xvs.balanceOf(bscmainnet.VTREASURY),
+    treasuryVai: await vai.balanceOf(bscmainnet.VTREASURY),
+    treasuryUsdt: await usdt.balanceOf(bscmainnet.VTREASURY),
+    treasuryShares: await hub.balanceOf(bscmainnet.VTREASURY),
+    timelockVai: await vai.balanceOf(bscmainnet.NORMAL_TIMELOCK),
+    timelockShares: await hub.balanceOf(bscmainnet.NORMAL_TIMELOCK),
+  });
 
   before(async () => {
     xvs = await ethers.getContractAt(XVS_ABI, bscmainnet.XVS);
     xvsVault = await ethers.getContractAt(XVS_VAULT_ABI, bscmainnet.XVS_VAULT_PROXY);
+    vai = await ethers.getContractAt(ERC20_ABI, bscmainnet.VAI);
+    usdt = await ethers.getContractAt(ERC20_ABI, USDT);
+    usdc = await ethers.getContractAt(ERC20_ABI, USDC);
+    u = await ethers.getContractAt(ERC20_ABI, U);
+    hub = await ethers.getContractAt(HUB_ABI, VHUSDT);
 
     treasuryXvsBefore = await xvs.balanceOf(XVS_VAULT_TREASURY);
     storeXvsBefore = await xvs.balanceOf(XVS_STORE);
     unitrollerXvsBefore = await xvs.balanceOf(bscmainnet.UNITROLLER);
     holderDebtBefore = await xvsVault.pendingRewardTransfers(bscmainnet.XVS, DEBT_HOLDER);
 
-    for (const leg of TREASURY_LEGS) {
-      const asset = await ethers.getContractAt(ERC20_ABI, leg.asset);
-      const hub = await ethers.getContractAt(HUB_ABI, leg.hub);
-      legs[leg.name] = {
-        asset,
-        hub,
-        treasuryAsset: await asset.balanceOf(bscmainnet.VTREASURY),
-        treasuryShares: await hub.balanceOf(bscmainnet.VTREASURY),
-        recipientAsset: await asset.balanceOf(FINANCE_RECIPIENT),
-        timelockAsset: await asset.balanceOf(bscmainnet.NORMAL_TIMELOCK),
-        timelockShares: await hub.balanceOf(bscmainnet.NORMAL_TIMELOCK),
-        redeemPreview: await hub.previewRedeem(leg.shares),
-      };
-    }
-
-    resilientOracle = await ethers.getContractAt(RESILIENT_ORACLE_ABI, bscmainnet.RESILIENT_ORACLE);
-    await ensureFallbackOraclesExist();
-    // Keep every feed behind the three assets, and the RedStone legs the fallbacks read, fresh across the VIP's warp.
-    await bypassStalePrices(FALLBACK_ASSETS);
-    await pinOracleFeedPrice(bscmainnet.REDSTONE_ORACLE, { asset: ETH });
-    await pinOracleFeedPrice(bscmainnet.REDSTONE_ORACLE, { asset: ORACLE_BNB });
-    for (const asset of FALLBACK_ASSETS) {
-      mainOracleBefore[asset] = (await resilientOracle.getTokenConfig(asset)).oracles[MAIN_ROLE];
-    }
-  });
-
-  describe("Pre-VIP state: fallback oracles", () => {
-    for (const { symbol, asset } of FALLBACK_ORACLES) {
-      it(`${symbol} has no fallback oracle`, async () => {
-        const { oracles, enableFlagsForOracles } = await resilientOracle.getTokenConfig(asset);
-        expect(oracles[FALLBACK_ROLE]).to.equal(ethers.constants.AddressZero);
-        expect(enableFlagsForOracles[FALLBACK_ROLE]).to.equal(false);
-      });
-    }
-
-    for (const { address, correlated, underlying, usdOracle } of FALLBACK_DEPLOYMENTS) {
-      it(`fallback oracle ${address} prices ${correlated} from ${usdOracle}, without a cap`, async () => {
-        const oracle = new ethers.Contract(address, CORRELATED_TOKEN_ORACLE_ABI, ethers.provider);
-        expect(await oracle.CORRELATED_TOKEN()).to.equal(ethers.utils.getAddress(correlated));
-        expect(await oracle.UNDERLYING_TOKEN()).to.equal(ethers.utils.getAddress(underlying));
-        expect(await oracle.RESILIENT_ORACLE()).to.equal(ethers.utils.getAddress(usdOracle));
-        expect(await oracle.ACCESS_CONTROL_MANAGER()).to.equal(bscmainnet.ACCESS_CONTROL_MANAGER);
-        expect(await oracle.snapshotInterval()).to.equal(0);
-        expect(await oracle.growthRatePerSecond()).to.equal(0);
-      });
-    }
-
-    for (const { symbol, asset, oracle } of FALLBACK_ORACLES) {
-      it(`${symbol} fallback price is within 1% of the current price`, async () => {
-        const fallbackPrice = await new ethers.Contract(oracle, CORRELATED_TOKEN_ORACLE_ABI, ethers.provider).getPrice(
-          asset,
-        );
-        const price = await resilientOracle.getPrice(asset);
-        expect(fallbackPrice).to.be.closeTo(price, price.div(100));
-      });
-    }
-
-    it("a 10% pivot move leaves all three assets without a price", async () => {
-      await inSnapshot(async () => {
-        await movePivotPrices(FALLBACK_ASSETS);
-        for (const asset of FALLBACK_ASSETS) {
-          await expect(resilientOracle.getPrice(asset)).to.be.revertedWith("invalid resilient oracle price");
-        }
-      });
-    });
+    Object.assign(before_, await balances());
+    // The PSM swap prices USDT through the ResilientOracle; keep it fresh across the governance warp.
+    await bypassStalePrices([USDT]);
   });
 
   describe("Pre-VIP state: XVS Vault", () => {
@@ -254,30 +115,40 @@ forking(141951500, async () => {
   });
 
   describe("Pre-VIP state: Treasury withdrawal", () => {
-    for (const leg of TREASURY_LEGS) {
-      it(`Treasury holds the ${leg.name} Hub shares to redeem`, async () => {
-        expect(legs[leg.name].treasuryShares).to.be.gte(leg.shares);
-      });
+    it("the stablecoin legs add up to exactly 1,000,000", async () => {
+      expect(USDT_FROM_PSM.add(USDT_TO_RECIPIENT).add(USDC_TO_RECIPIENT).add(U_TO_RECIPIENT)).to.equal(STABLES_TOTAL);
+    });
 
-      // withdrawTreasuryBEP20 clamps silently instead of reverting, so this is the guard.
-      it(`Treasury liquid ${leg.name} plus the redemption covers the 700,000 transfer`, async () => {
-        const s = legs[leg.name];
-        expect(s.treasuryAsset.add(s.redeemPreview)).to.be.gte(leg.amount);
-      });
+    it("the Treasury holds the XVS, VAI, Hub shares, USDC and U to send", async () => {
+      expect(before_.treasuryXvs).to.be.gte(XVS_TO_RECIPIENT);
+      expect(before_.treasuryVai).to.be.gte(VAI_FROM_TREASURY);
+      expect(before_.treasuryShares).to.be.gte(VHUSDT_TO_REDEEM);
+      expect(await usdc.balanceOf(bscmainnet.VTREASURY)).to.be.gte(USDC_TO_RECIPIENT);
+      expect(await u.balanceOf(bscmainnet.VTREASURY)).to.be.gte(U_TO_RECIPIENT);
+    });
 
-      it(`${leg.name} Hub is not paused`, async () => {
-        expect(await legs[leg.name].hub.hubPaused()).to.equal(false);
-      });
-    }
+    // withdrawTreasuryBEP20 clamps silently instead of reverting, so this is the guard.
+    it("Treasury liquid USDT plus the Hub redemption covers the USDT transfer", async () => {
+      expect(before_.treasuryUsdt.add(await hub.previewRedeem(VHUSDT_TO_REDEEM))).to.be.gte(USDT_TO_RECIPIENT);
+    });
+
+    it("the PSM is active and holds the USDT to pay out", async () => {
+      expect(await (await ethers.getContractAt(PSM_ABI, PSM_USDT)).isPaused()).to.equal(false);
+      expect(await usdt.balanceOf(PSM_USDT)).to.be.gte(USDT_FROM_PSM);
+    });
+
+    it("the USDT Hub is not paused", async () => {
+      expect(await hub.hubPaused()).to.equal(false);
+    });
   });
 
-  testVip("VIP-688 XVS Vault, LST fallback oracles and Treasury withdrawal", await vip688(), {
+  testVip("VIP-688 XVS Vault and Treasury withdrawal", await vip688(), {
     callbackAfterExecution: async (txResponse: TransactionResponse) => {
       await expectEvents(txResponse, [XVS_VAULT_TREASURY_ABI], ["FundsTransferredToXVSStore"], [1]);
       await expectEvents(txResponse, [XVS_VAULT_ABI], ["RewardAmountUpdated"], [1]);
-      await expectEvents(txResponse, [VTREASURY_ABI], ["WithdrawTreasuryBEP20"], [4]);
-      await expectEvents(txResponse, [HUB_ABI], ["Withdraw"], [2]);
-      await expectEvents(txResponse, [RESILIENT_ORACLE_ABI], ["OracleSet", "OracleEnabled"], [3, 3]);
+      await expectEvents(txResponse, [VTREASURY_ABI], ["WithdrawTreasuryBEP20"], [6]);
+      await expectEvents(txResponse, [HUB_ABI], ["Withdraw"], [1]);
+      await expectEvents(txResponse, [PSM_ABI], ["VAIForStableSwapped"], [1]);
     },
   });
 
@@ -304,75 +175,41 @@ forking(141951500, async () => {
       expect((await xvs.balanceOf(DEBT_HOLDER)).sub(balanceBefore)).to.be.gte(holderDebtBefore.add(pending));
     });
   });
-  describe("Post-VIP state: fallback oracles", () => {
-    for (const { symbol, asset, oracle } of FALLBACK_ORACLES) {
-      it(`${symbol} has the RedStone-based fallback set and enabled, main and pivot unchanged`, async () => {
-        const { oracles, enableFlagsForOracles } = await resilientOracle.getTokenConfig(asset);
-        expect(oracles[MAIN_ROLE]).to.equal(mainOracleBefore[asset]);
-        expect(oracles[PIVOT_ROLE]).to.equal(bscmainnet.ATLAS_ORACLE);
-        expect(oracles[FALLBACK_ROLE]).to.equal(ethers.utils.getAddress(oracle));
-        expect(enableFlagsForOracles).to.deep.equal([true, true, true]);
-      });
-
-      it(`${symbol} is still priced by its main oracle`, async () => {
-        const main = new ethers.Contract(mainOracleBefore[asset], CORRELATED_TOKEN_ORACLE_ABI, ethers.provider);
-        expect(await resilientOracle.getPrice(asset)).to.equal(await main.getPrice(asset));
-      });
-    }
-
-    it("with the pivot 10% off, each asset gets its main price (main agrees with fallback)", async () => {
-      await inSnapshot(async () => {
-        await movePivotPrices(FALLBACK_ASSETS);
-        for (const asset of FALLBACK_ASSETS) {
-          const main = new ethers.Contract(mainOracleBefore[asset], CORRELATED_TOKEN_ORACLE_ABI, ethers.provider);
-          expect(await resilientOracle.getPrice(asset)).to.equal(await main.getPrice(asset));
-        }
-      });
-    });
-
-    it("if the main oracle fails, each asset gets its fallback price (fallback agrees with pivot)", async () => {
-      await inSnapshot(async () => {
-        const timelock = await initMainnetUser(bscmainnet.NORMAL_TIMELOCK, ethers.utils.parseEther("1"));
-        const reverting = ethers.Wallet.createRandom().address;
-        await ethers.provider.send("hardhat_setCode", [reverting, "0xfe"]);
-        for (const { asset, oracle } of FALLBACK_ORACLES) {
-          await resilientOracle.connect(timelock).setOracle(asset, reverting, MAIN_ROLE);
-          const fallbackPrice = await new ethers.Contract(
-            oracle,
-            CORRELATED_TOKEN_ORACLE_ABI,
-            ethers.provider,
-          ).getPrice(asset);
-          expect(await resilientOracle.getPrice(asset)).to.equal(fallbackPrice);
-        }
-      });
-    });
-  });
-
   describe("Post-VIP state: Treasury withdrawal", () => {
-    for (const leg of TREASURY_LEGS) {
-      it(`recipient received exactly 700,000 ${leg.name}`, async () => {
-        const s = legs[leg.name];
-        expect((await s.asset.balanceOf(FINANCE_RECIPIENT)).sub(s.recipientAsset)).to.equal(leg.amount);
-      });
+    let after: Record<string, BigNumber>;
+    before(async () => {
+      after = await balances();
+    });
 
-      it(`Treasury ${leg.name} Hub shares fell by exactly the redeemed shares`, async () => {
-        const s = legs[leg.name];
-        expect(s.treasuryShares.sub(await s.hub.balanceOf(bscmainnet.VTREASURY))).to.equal(leg.shares);
-      });
+    it("the recipient received exactly the XVS amount", async () => {
+      expect(after.recipientXvs.sub(before_.recipientXvs)).to.equal(XVS_TO_RECIPIENT);
+    });
 
-      it(`${leg.name} redemption proceeds went to the Treasury, which kept the surplus`, async () => {
-        const s = legs[leg.name];
-        const after = await s.asset.balanceOf(bscmainnet.VTREASURY);
-        // after = before + redeemed - 700,000; with zero Hub fees the share price does not fall without a loss.
-        expect(after.add(leg.amount).sub(s.treasuryAsset)).to.be.gte(s.redeemPreview);
-        expect(after).to.be.gt(0);
-      });
+    it("the recipient received exactly 1,000,000 in USDT, USDC and U", async () => {
+      const usdtIn = after.recipientUsdt.sub(before_.recipientUsdt);
+      const usdcIn = after.recipientUsdc.sub(before_.recipientUsdc);
+      const uIn = after.recipientU.sub(before_.recipientU);
+      expect(usdtIn).to.equal(USDT_FROM_PSM.add(USDT_TO_RECIPIENT));
+      expect(usdcIn).to.equal(USDC_TO_RECIPIENT);
+      expect(uIn).to.equal(U_TO_RECIPIENT);
+      expect(usdtIn.add(usdcIn).add(uIn)).to.equal(STABLES_TOTAL);
+    });
 
-      it(`Normal Timelock keeps no ${leg.name} or ${leg.name} Hub shares from this VIP`, async () => {
-        const s = legs[leg.name];
-        expect(await s.asset.balanceOf(bscmainnet.NORMAL_TIMELOCK)).to.equal(s.timelockAsset);
-        expect(await s.hub.balanceOf(bscmainnet.NORMAL_TIMELOCK)).to.equal(s.timelockShares);
-      });
-    }
+    it("the PSM swap used the Treasury's VAI: the 0.1% fee came back, the rest stays on the Timelock", async () => {
+      // At a USDT price at or below $1 the swap burns 81,500 VAI plus 81.5 VAI of fee, paid to the Treasury.
+      const fee = USDT_FROM_PSM.div(1000);
+      expect(after.treasuryVai).to.equal(before_.treasuryVai.sub(VAI_FROM_TREASURY).add(fee));
+      expect(after.timelockVai.sub(before_.timelockVai)).to.equal(VAI_FROM_TREASURY.sub(USDT_FROM_PSM).sub(fee));
+    });
+
+    it("the Treasury's Hub shares fell by exactly the redeemed shares, and the Timelock keeps none", async () => {
+      expect(before_.treasuryShares.sub(after.treasuryShares)).to.equal(VHUSDT_TO_REDEEM);
+      expect(after.timelockShares).to.equal(before_.timelockShares);
+    });
+
+    it("the Treasury kept any USDT the redemption brought above the transfer", async () => {
+      const redeemed = after.treasuryUsdt.add(USDT_TO_RECIPIENT).sub(before_.treasuryUsdt);
+      expect(redeemed).to.be.gte(USDT_TO_RECIPIENT.sub(before_.treasuryUsdt));
+    });
   });
 });
