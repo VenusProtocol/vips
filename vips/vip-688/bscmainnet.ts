@@ -135,14 +135,14 @@ If passed, this proposal will, on BNB Chain:
 
 #### XVS Vault: Q4 2026 shortfall and Q1 2027 rewards
 
-[VIP-641](https://app.venus.io/#/governance/proposal/641?chainId=56) funded XVS Vault rewards for the 91-day period from 6 July to 5 October 2026, at a speed of 535 XVS/day. No Q4 2026 adjustment followed, so the Vault kept emitting 535 XVS/day with no new funding. The XVS Store balance reached zero on 26 December 2026. Since then, claims pay out nothing, and the unpaid amount is recorded per staker in \`pendingRewardTransfers\`.
+[VIP-641](https://app.venus.io/#/governance/proposal/641?chainId=56) funded XVS Vault rewards for the 91-day period from 6 July to 5 October 2026, at a speed of 535 XVS/day. No Q4 2026 adjustment followed, so the Vault kept emitting 535 XVS/day with no new funding. The XVS Store balance reached zero on 26 December 2026. Since then, claims pay out nothing, and the unpaid amount is recorded per staker in pendingRewardTransfers.
 
 Since [VIP-638](https://app.venus.io/#/governance/proposal/638?chainId=56) (Tokenomics Phase II), protocol revenue no longer funds XVS buybacks for the Vault. The XVS Vault Treasury holds only a residual of ~2,237.69 XVS, so the fixed Base Reward allocation of 308.7 XVS/day is the only remaining funding source.
 
 **Rewards owed to stakers.** At BNB Chain block 141,675,253 (26 December 2026), stakers were owed 45,448.70 XVS in total, against an XVS Store balance of 0:
 
 - 28,919.38 XVS accrued and not yet claimed.
-- 16,529.32 XVS recorded as \`pendingRewardTransfers\` on 714 addresses.
+- 16,529.32 XVS recorded as pendingRewardTransfers on 714 addresses.
 
 This total breaks down into:
 
@@ -150,12 +150,12 @@ This total breaks down into:
 - 25,267 XVS: the Base Reward allocation for 6 October – 26 December (308.7 XVS/day).
 - 18,522 XVS: emitted above the base allocation (535 − 308.7 XVS/day).
 
-The total grows by 535 XVS/day until this VIP executes. The amount below covers execution up to 6 January 2027, when ~50,668.74 XVS would be owed. If the VIP executes earlier, the speed drops earlier and the difference stays in the XVS Store for Q1 2027.
+The total grows by 535 XVS/day until this VIP executes. The amount below covers execution up to 5 January 2027, 16:00 UTC, when ~50,668.74 XVS would be owed. If the VIP executes earlier, the speed drops earlier and the difference stays in the XVS Store for Q1 2027.
 
 **Actions**
 
 1. **XVS Vault Treasury residual.** Transfer ~2,237.69 XVS, the treasury's full balance, from the [XVS Vault Treasury](https://bscscan.com/address/0x269ff7818DB317f60E386D2be0B259e1a324a40a) to the [XVS Store](https://bscscan.com/address/0x1e25CF968f12850003Db17E0Dba32108509C4359).
-2. **Shortfall and Q1 2027 Base Reward.** Call \`_grantXVS\` on the [Core Pool Comptroller](https://bscscan.com/address/0xfD36E2c2a6789Db23113685031d7F16329158384) to transfer 76,215 XVS to the XVS Store:
+2. **Shortfall and Q1 2027 Base Reward.** Call _grantXVS on the [Core Pool Comptroller](https://bscscan.com/address/0xfD36E2c2a6789Db23113685031d7F16329158384) to transfer 76,215 XVS to the XVS Store:
    - 48,432 XVS for the rewards owed to stakers, net of the treasury residual.
    - 27,783 XVS for the Q1 2027 Base Reward (308.7 XVS/day × 90 days, 6 January – 5 April 2027).
 3. **XVS Vault speed.** Set the reward speed to 0.0016078125 XVS/block (308.7 XVS/day) on the [XVSVault](https://bscscan.com/address/0x051100480289e704d20e9DB4804837068f3f9204) for the [XVS token](https://bscscan.com/address/0xcf6BB5389c92Bdda8a3747Ddb454cB7a64626C63). With ~8.36M XVS staked, this gives a projected Vault APR of ~1.35%.
@@ -168,13 +168,11 @@ This proposal transfers **1,000,000 in stablecoins and $400,000 in XVS** from th
 
 The recipient receives, at BNB Chain block 142,118,763 balances and prices:
 
-| Asset | Amount | Source |
-| --- | --- | --- |
-| XVS | 174,645 (~$400,000) | Treasury XVS |
-| USDT | 81,500 | Treasury VAI, swapped in the VAI Peg Stability Module |
-| USDT | 665,368.51 | Treasury liquid USDT (106,411.19) plus 558,957.32 redeemed from the USDT Hub |
-| USDC | 106,310.93 | Treasury liquid USDC, the full balance |
-| U | 146,820.56 | Treasury liquid U, the full balance |
+- **XVS**: 174,645 (~$400,000), from Treasury XVS
+- **USDT**: 81,500, from Treasury VAI swapped in the VAI Peg Stability Module
+- **USDT**: 665,368.51, from Treasury liquid USDT (106,411.19) plus 558,957.32 redeemed from the USDT Hub
+- **USDC**: 106,310.93, the Treasury's full liquid USDC balance
+- **U**: 146,820.56, the Treasury's full liquid U balance
 
 The stablecoins add up to exactly 1,000,000. The USDC and U Liquidity Hub positions are not touched.
 
@@ -188,9 +186,9 @@ The stablecoins add up to exactly 1,000,000. The USDC and U Liquidity Hub positi
 #### Security and additional considerations
 
 - **VIP execution simulation**: in a simulation environment, we validated that all actions execute successfully and produce the expected state.
-- **Permissions**: the Normal Timelock already holds every permission these calls need, so no grants are included. It owns the Treasury; Hub \`redeem\` is the standard ERC-4626 call by the share owner, and the PSM swap is open to any VAI holder.
+- **Permissions**: the Normal Timelock already holds every permission these calls need, so no grants are included. It owns the Treasury; Hub redeem is the standard ERC-4626 call by the share owner, and the PSM swap is open to any VAI holder.
 - **XVS Vault**: the simulation checks that the XVS Store receives the treasury residual plus the grant, that the speed is set to 308.7 XVS/day, and that a staker with a recorded debt is paid in full on the next claim.
-- **Treasury withdrawal**: \`withdrawTreasuryBEP20\` sends at most the Treasury's balance, so before execution the simulation checks that the Treasury's liquid USDT plus the redemption covers the USDT transfer. After execution it checks that the recipient receives exactly 174,645 XVS and exactly 1,000,000 in USDT, USDC and U, that the Treasury's vhUSDT balance falls by exactly the redeemed shares, and that the Normal Timelock keeps no Hub shares.
+- **Treasury withdrawal**: withdrawTreasuryBEP20 sends at most the Treasury's balance, so before execution the simulation checks that the Treasury's liquid USDT plus the redemption covers the USDT transfer. After execution it checks that the recipient receives exactly 174,645 XVS and exactly 1,000,000 in USDT, USDC and U, that the Treasury's vhUSDT balance falls by exactly the redeemed shares, and that the Normal Timelock keeps no Hub shares.
 
 #### Voting options
 
