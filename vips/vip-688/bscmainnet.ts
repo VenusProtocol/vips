@@ -97,6 +97,8 @@ const treasuryWithdrawalCommands = () => [
     signature: "swapVAIForStable(address,uint256)",
     params: [FINANCE_RECIPIENT, USDT_FROM_PSM],
   },
+  // Reset the allowance the swap did not use.
+  { target: bscmainnet.VAI, signature: "approve(address,uint256)", params: [PSM_USDT, 0] },
   // USDT Hub shares to the Normal Timelock (VTreasury cannot approve), redeemed back into the Treasury.
   {
     target: bscmainnet.VTREASURY,
@@ -179,9 +181,9 @@ The stablecoins add up to exactly 1,000,000. The USDC and U Liquidity Hub positi
 **Actions**
 
 - **Action 4**: withdraw 174,645 XVS from the Treasury to the recipient.
-- **Actions 5–7**: withdraw the Treasury's full VAI balance (82,055.29 VAI) to the Normal Timelock, approve it to the [VAI Peg Stability Module](https://bscscan.com/address/0xC138aa4E424D1A8539e8F38Af5a754a2B7c3Cc36), and swap it for 81,500 USDT paid to the recipient. The swap burns 81,500 VAI and charges a 0.1% fee (81.5 VAI) that goes back to the Treasury. The remaining ~473.8 VAI stays on the Normal Timelock.
-- **Actions 8–9**: withdraw 552,225.73 vhUSDT shares from the Treasury to the Normal Timelock and redeem them from the [USDT Hub](https://bscscan.com/address/0x18AfDACF30F8671021dec4b78297E39d2FE87226), with the Treasury as the receiver of ~558,957.32 USDT. No shares are left on the Normal Timelock, and the Hub share price only rises, so any surplus stays in the Treasury.
-- **Actions 10–12**: transfer 665,368.51 USDT, 106,310.93 USDC and 146,820.56 U from the Treasury to the recipient.
+- **Actions 5–8**: withdraw the Treasury's full VAI balance (82,055.29 VAI) to the Normal Timelock, approve it to the [VAI Peg Stability Module](https://bscscan.com/address/0xC138aa4E424D1A8539e8F38Af5a754a2B7c3Cc36), swap it for 81,500 USDT paid to the recipient, and reset the allowance to zero. The swap burns 81,500 VAI and charges a 0.1% fee (81.5 VAI) that goes back to the Treasury. The remaining ~473.8 VAI stays on the Normal Timelock.
+- **Actions 9–10**: withdraw 552,225.73 vhUSDT shares from the Treasury to the Normal Timelock and redeem them from the [USDT Hub](https://bscscan.com/address/0x18AfDACF30F8671021dec4b78297E39d2FE87226), with the Treasury as the receiver of ~558,957.32 USDT. No shares are left on the Normal Timelock, and the Hub share price only rises, so any surplus stays in the Treasury.
+- **Actions 11–13**: transfer 665,368.51 USDT, 106,310.93 USDC and 146,820.56 U from the Treasury to the recipient.
 
 #### Security and additional considerations
 
@@ -223,7 +225,7 @@ The stablecoins add up to exactly 1,000,000. The USDC and U Liquidity Hub positi
         params: [bscmainnet.XVS, NEW_XVS_VAULT_SPEED],
       },
 
-      // 4–12. Treasury withdrawal: 1,000,000 in stablecoins and $400,000 in XVS to the Finance Team Recipient.
+      // 4–13. Treasury withdrawal: 1,000,000 in stablecoins and $400,000 in XVS to the Finance Team Recipient.
       ...treasuryWithdrawalCommands(),
     ],
     meta,

@@ -202,6 +202,10 @@ forking(142118763, async () => {
       expect(after.timelockVai.sub(before_.timelockVai)).to.equal(VAI_FROM_TREASURY.sub(USDT_FROM_PSM).sub(fee));
     });
 
+    it("the Normal Timelock leaves no VAI allowance to the PSM", async () => {
+      expect(await vai.allowance(bscmainnet.NORMAL_TIMELOCK, PSM_USDT)).to.equal(0);
+    });
+
     it("the Treasury's Hub shares fell by exactly the redeemed shares, and the Timelock keeps none", async () => {
       expect(before_.treasuryShares.sub(after.treasuryShares)).to.equal(VHUSDT_TO_REDEEM);
       expect(after.timelockShares).to.equal(before_.timelockShares);
